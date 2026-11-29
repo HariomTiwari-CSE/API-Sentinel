@@ -230,6 +230,7 @@ pub fn parse_http_response_with_limits(
     let mut content_length: Option<usize> = None;
     let mut is_chunked = false;
     let mut header_count = 0;
+    let mut raw_te_codings: Vec<String> = Vec::new();
 
     for line in line_iter {
         if line.contains('\r') {
@@ -333,8 +334,13 @@ pub fn parse_http_response_with_limits(
                     error: Some(format!("Invalid non-numeric Content-Length: {}", h_val)),
                 };
             }
-        } else if lower_name == "transfer-encoding" && h_val.to_lowercase().contains("chunked") {
-            is_chunked = true;
+        } else if lower_name == "transfer-encoding" {
+            for c in h_val.split(',') {
+                let trimmed_c = c.trim();
+                if !trimmed_c.is_empty() {
+                    raw_te_codings.push(trimmed_c.to_string());
+                }
+            }
         }
 
         let existing_key = headers
@@ -349,6 +355,35 @@ pub fn parse_http_response_with_limits(
             }
         } else {
             headers.insert(h_name, h_val);
+        }
+    }
+
+    // RFC 7230 §3.3.3: Validate Transfer-Encoding codings
+    if !raw_te_codings.is_empty() {
+        if let Some(last) = raw_te_codings.last() {
+            if last.eq_ignore_ascii_case("chunked") {
+                is_chunked = true;
+            } else if raw_te_codings.iter().any(|c| c.eq_ignore_ascii_case("chunked")) {
+                return ResponseParseResult {
+                    response: None,
+                    bytes_consumed: body_start,
+                    is_complete: false,
+                    error: Some(format!(
+                        "Transfer-Encoding framing conflict: 'chunked' must be the final encoding (got '{}')",
+                        raw_te_codings.join(", ")
+                    )),
+                };
+            } else {
+                return ResponseParseResult {
+                    response: None,
+                    bytes_consumed: body_start,
+                    is_complete: false,
+                    error: Some(format!(
+                        "Unsupported Transfer-Encoding '{}'; only 'chunked' is supported",
+                        raw_te_codings.join(", ")
+                    )),
+                };
+            }
         }
     }
 

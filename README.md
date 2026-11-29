@@ -157,7 +157,8 @@ api-sentinel/
 │   │   ├── public_api_integration_tests.rs   # Downstream public API integration readiness & contract tests (Day 13)
 │   │   ├── connection_lifecycle_and_reassembly_tests.rs # Connection lifecycle, reassembly reliability & DoS queue bounds (Day 14)
 │   │   ├── error_classification_and_diagnostics_tests.rs # Error classification, redaction & bounded diagnostics (Day 15)
-│   │   └── day16_diagnostics_validation_and_recovery_tests.rs # Diagnostics validation, recovery hardening & zero-leak tests (Day 16)
+│   │   ├── day16_diagnostics_validation_and_recovery_tests.rs # Diagnostics validation, recovery hardening & zero-leak tests (Day 16)
+│   │   └── day17_security_hardening_and_adversarial_tests.rs # Smuggling defenses, chunked exploits & stream isolation (Day 17)
 │   ├── benches/
 │   │   ├── parser_benchmarks.rs          # Reproducible Rust benchmarks (GET, POST JSON, Chunked, Pipelined, 50-conn)
 │   │   └── bench_runner.py               # Empirical benchmark measurement runner
@@ -205,6 +206,7 @@ All tests pass cleanly:
 * Connection lifecycle & stream reassembly reliability (50-cycle connection creation/reset/reconnect, byte-by-byte trickle fragmentation, boundary splits, pipelining with delayed responses, pending-request queue limits, and active vs. idle connection discrimination)
 * Parser error classification & safe diagnostics (`ParserErrorKind` taxonomy, JWT/API-key/query redaction via `redact_sensitive_preview`, bounded `ParserDiagnostic` ring buffer, and malformed traffic recovery)
 * Parser diagnostics validation & recovery hardening (deterministic `ParserErrorKind` classification for unknown/ambiguous errors, ring buffer capacity configuration & FIFO eviction, comprehensive credential/cookie/query redaction, CRLF injection defense, multibyte UTF-8 safety, and stream recovery)
+* Parser security hardening & adversarial traffic testing (RFC 7230 §3.3.3 request smuggling defenses, chunked encoding exploit vectors, signed hex/prefix rejection, slowloris flood bounds, stream isolation, and zero-leak adversarial diagnostics)
 
 ---
 
@@ -229,7 +231,8 @@ Week 2: Detecting Attacks & Mid Review
 ├── [x] Day 13: Parser integration readiness & public API review (stable public interface, Record contract, ambiguity-free identity & lifecycle tests).
 ├── [x] Day 14: Connection lifecycle & stream reassembly reliability (50-cycle lifecycle, trickle fragmentation, DoS queue bounds & active connection retention).
 ├── [x] Day 15: Parser error classification & safe diagnostics (`ParserErrorKind` taxonomy, credential redaction & bounded diagnostic ring buffer).
-└── [x] Day 16: Parser diagnostics validation & recovery hardening (ring buffer eviction, credential redaction, stream recovery & zero-panic validation).
+├── [x] Day 16: Parser diagnostics validation & recovery hardening (ring buffer eviction, credential redaction, stream recovery & zero-panic validation).
+└── [x] Day 17: Parser security hardening & adversarial traffic testing (smuggling defenses, chunked exploits, stream isolation & zero-leak validation).
 
 Week 3: Active Defense
 ├── Tell the eBPF kernel layer to block hostile IPs instantly.

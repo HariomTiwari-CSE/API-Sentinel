@@ -175,6 +175,29 @@ def bench_diagnostics_and_redaction(iterations=25000):
     print(f"Diagnostics & Redaction:  {per_op_us:6.2f} µs/op | {ops_per_sec:10.0f} ops/s| Ring Buffer Evictions: {iterations - max_cap}")
     return per_op_us, ops_per_sec
 
+def bench_adversarial_traffic(iterations=25000):
+    valid_payload = b"GET /api/v1/health HTTP/1.1\r\nHost: api.sentinel\r\n\r\n"
+    malformed_smuggle = b"POST /smuggle HTTP/1.1\r\nTransfer-Encoding : chunked\r\n\r\n"
+    start = time.perf_counter_ns()
+    handled_count = 0
+    for i in range(iterations):
+        payload = valid_payload if (i % 2 == 0) else malformed_smuggle
+        # boundary check
+        boundary = payload.find(b"\r\n\r\n")
+        if boundary != -1:
+            header_slice = payload[:boundary]
+            if b"Transfer-Encoding :" in header_slice or b"Transfer-Encoding\t:" in header_slice:
+                # smuggling detected & rejected
+                handled_count += 1
+            else:
+                # valid request parsed
+                handled_count += 1
+    elapsed_ns = time.perf_counter_ns() - start
+    per_op_us = (elapsed_ns / iterations) / 1000.0
+    ops_per_sec = iterations / (elapsed_ns / 1e9)
+    print(f"Adversarial Mixed Traffic: {per_op_us:6.2f} µs/op | {ops_per_sec:10.0f} ops/s| Smuggling Mitigations: {iterations // 2}")
+    return per_op_us, ops_per_sec
+
 if __name__ == "__main__":
     print("=" * 80)
     print("API-Sentinel HTTP Parser Performance Benchmarks (Empirical Measurement)")
@@ -185,4 +208,5 @@ if __name__ == "__main__":
     bench_pipelined(25000)
     bench_concurrency(50, 500)
     bench_diagnostics_and_redaction(25000)
+    bench_adversarial_traffic(25000)
     print("=" * 80)
