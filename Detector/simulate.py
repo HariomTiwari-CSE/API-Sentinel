@@ -41,3 +41,36 @@ def generate(seed: int = 7) -> list[dict]:
                 "src_ip": ips[user], "role": role, "label": label,
             }
         )
+  def order_body(oid):
+        return {"id": oid, "total": round(rng.uniform(10, 500), 2),
+                "status": rng.choice(["paid", "shipped", "pending"])}
+
+    def mine(user):
+        return [i for i, owner in orders.items() if owner == user]
+
+    def shopper(user, t, idx, deeplink=False):
+        own = mine(user)
+        
+        if not deeplink:
+            t += rng.uniform(1, 3)
+            emit(t, user, "user", "GET", "/api/orders", 200, {"data": [{"id": i} for i in own]})
+        for oid in own:
+            t += rng.uniform(1, 4)
+            emit(t, user, "user", "GET", f"/api/orders/{oid}", 200, order_body(oid))
+        t += rng.uniform(1, 4)
+        emit(t, user, "user", "GET", f"/api/orders/{own[0]}/billing", 200,
+             {"id": own[0] * 10, "order_id": own[0], "amount": round(rng.uniform(10, 500), 2)})
+        t += rng.uniform(1, 4)
+        emit(t, user, "user", "GET", "/api/profile", 200, {"id": 500 + idx, "name": user})
+        for _ in range(2):
+            pid = rng.randint(1, 200)
+            t += rng.uniform(1, 3)
+            emit(t, user, "user", "GET", f"/api/products/{pid}", 200, {"id": pid})
+        if rng.random() < 0.5:
+            new = created_id[0]
+            created_id[0] += 1
+            orders[new] = user
+            t += rng.uniform(1, 3)
+            emit(t, user, "user", "POST", "/api/orders", 201, {"id": new}, req={"item": "book"})
+            t += rng.uniform(1, 3)
+            emit(t, user, "user", "GET", f"/api/orders/{new}", 200, order_body(new))
