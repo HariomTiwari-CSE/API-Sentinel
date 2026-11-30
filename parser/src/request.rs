@@ -473,6 +473,91 @@ pub fn parse_uri_query(uri: &str) -> (String, HashMap<String, Vec<String>>) {
     }
 }
 
+/// Normalize an HTTP request target according to RFC 7230 §5.3.
+/// Returns `(normalized_path, extracted_host_from_uri)`.
+///
+/// Handles all 4 RFC 7230 request target forms:
+/// 1. **origin-form** (§5.3.1): `/path?query` (standard)
+/// 2. **absolute-form** (§5.3.2): `http://host/path?query` (proxy or forward requests).
+///    Normalizes the path to `/path?query` (or `/` if path is empty) and extracts the host.
+/// 3. **authority-form** (§5.3.3): `host:port` (used only with CONNECT).
+/// 4. **asterisk-form** (§5.3.4): `*` (used only with server-wide OPTIONS).
+pub fn normalize_request_target(method: &str, target: &str) -> (String, Option<String>) {
+    let lower_target = target.to_ascii_lowercase();
+    if lower_target.starts_with("http://") || lower_target.starts_with("https://") {
+        let scheme_end = if lower_target.starts_with("http://") {
+            7
+        } else {
+            8
+        };
+        let after_scheme = &target[scheme_end..];
+
+        // Locate where authority ends: at the first '/' or '?'
+        let (authority, path_and_query) = if let Some(slash_idx) = after_scheme.find('/') {
+            (&after_scheme[..slash_idx], &after_scheme[slash_idx..])
+        } else if let Some(q_idx) = after_scheme.find('?') {
+            (&after_scheme[..q_idx], &after_scheme[q_idx..])
+        } else {
+            (after_scheme, "")
+        };
+
+        let host = if !authority.is_empty() {
+            Some(authority.to_string())
+        } else {
+            None
+        };
+
+        let normalized_path = if path_and_query.is_empty() {
+            "/".to_string()
+        } else if !path_and_query.starts_with('/') {
+            format!("/{}", path_and_query)
+        } else {
+            path_and_query.to_string()
+        };
+
+        (normalized_path, host)
+    } else if method.eq_ignore_ascii_case("OPTIONS") && target == "*" {
+        ("*".to_string(), None)
+    } else if method.eq_ignore_ascii_case("CONNECT") {
+        (target.to_string(), None)
+    } else {
+        (target.to_string(), None)
+    }
+}
+
+/// Unfold header lines according to RFC 7230 §3.2.4 (obs-fold).
+///
+/// Obsolete line folding allows header field values to span multiple lines
+/// if each continuation line starts with SP or HTAB. This function unfolds
+/// continuation lines into the preceding header line separated by a single SP.
+/// Returns an error if the first header line starts with whitespace.
+pub fn unfold_header_lines<'a, I>(lines: I) -> Result<Vec<String>, String>
+where
+    I: Iterator<Item = &'a str>,
+{
+    let mut unfolded: Vec<String> = Vec::new();
+    for line in lines {
+        let clean = line.trim_end_matches('\r');
+        if clean.is_empty() {
+            continue;
+        }
+        if clean.starts_with(' ') || clean.starts_with('\t') {
+            if let Some(prev) = unfolded.last_mut() {
+                prev.push(' ');
+                prev.push_str(clean.trim_start_matches(|c| c == ' ' || c == '\t'));
+            } else {
+                return Err(format!(
+                    "Malformed header line: initial line starts with obs-fold whitespace: '{}'",
+                    redact_sensitive_preview(clean, 32)
+                ));
+            }
+        } else {
+            unfolded.push(clean.to_string());
+        }
+    }
+    Ok(unfolded)
+}
+
 /// Parse a single HTTP/1.x request from a raw byte buffer using default limits.
 pub fn parse_http_request(
     data: &[u8],
@@ -696,14 +781,12 @@ pub fn parse_http_request_with_limits(
         };
     }
 
-    // 4. Parse Header Lines (pre-allocated to avoid rehashing for typical header counts)
-    let mut headers: HashMap<String, String> = HashMap::with_capacity(16);
-    let mut content_type = String::new();
-    let mut content_length: Option<usize> = None;
-    let mut is_chunked = false;
-    let mut header_count = 0;
-    let mut raw_te_codings: Vec<String> = Vec::new();
+    // RFC 7230 §5.3: Normalize request target (origin-form, absolute-form, authority-form, asterisk-form)
+    let raw_target = path;
+    let (normalized_path, extracted_host) = normalize_request_target(&method, &raw_target);
 
+    // 4. Parse Header Lines with RFC 7230 §3.2.4 obsolete line folding (obs-fold) support
+    let mut raw_lines: Vec<&str> = Vec::new();
     for line in line_iter {
         if line.contains('\r') {
             return RequestParseResult {
@@ -713,7 +796,29 @@ pub fn parse_http_request_with_limits(
                 error: Some("Invalid bare CR in header line".to_string()),
             };
         }
+        raw_lines.push(line);
+    }
 
+    let header_lines = match unfold_header_lines(raw_lines.into_iter()) {
+        Ok(lines) => lines,
+        Err(err) => {
+            return RequestParseResult {
+                request: None,
+                bytes_consumed: body_start,
+                is_complete: false,
+                error: Some(err),
+            };
+        }
+    };
+
+    let mut headers: HashMap<String, String> = HashMap::with_capacity(16);
+    let mut content_type = String::new();
+    let mut content_length: Option<usize> = None;
+    let mut is_chunked = false;
+    let mut header_count = 0;
+    let mut raw_te_codings: Vec<String> = Vec::new();
+
+    for line in &header_lines {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -777,7 +882,7 @@ pub fn parse_http_request_with_limits(
                 error: Some("Empty header name before colon delimiter".to_string()),
             };
         }
-        let h_val = val.trim().to_string();
+        let h_val = val.trim_matches(|c| c == ' ' || c == '\t').to_string();
         let lower_name = h_name.to_lowercase();
 
         if lower_name == "content-type" {
@@ -836,7 +941,10 @@ pub fn parse_http_request_with_limits(
         if let Some(last) = raw_te_codings.last() {
             if last.eq_ignore_ascii_case("chunked") {
                 is_chunked = true;
-            } else if raw_te_codings.iter().any(|c| c.eq_ignore_ascii_case("chunked")) {
+            } else if raw_te_codings
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case("chunked"))
+            {
                 // Chunked present but not final encoding -> HTTP smuggling vector rejected
                 return RequestParseResult {
                     request: None,
@@ -909,15 +1017,23 @@ pub fn parse_http_request_with_limits(
         (Vec::new(), body_start)
     };
 
+    // If absolute-form URI provided authority/host, ensure Host header is populated if missing
+    if let Some(ref host_val) = extracted_host {
+        let has_host = headers.keys().any(|k| k.eq_ignore_ascii_case("host"));
+        if !has_host {
+            headers.insert("Host".to_string(), host_val.clone());
+        }
+    }
+
     // 6. Decode Body
     let decoded_body = decode_body_content_with_limits(&raw_body_bytes, &content_type, limits);
 
-    let (_, query_params) = parse_uri_query(&path);
+    let (_, query_params) = parse_uri_query(&normalized_path);
 
     let parsed_req = ParsedHTTPRequest {
         method,
-        path: path.clone(),
-        raw_path: path,
+        path: normalized_path,
+        raw_path: raw_target,
         query_params,
         http_version,
         headers,

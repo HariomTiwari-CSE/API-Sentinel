@@ -75,11 +75,13 @@ pub use reassembler::{
 };
 pub use request::{
     decode_body_content, decode_body_content_with_limits, decode_chunked_body,
-    decode_chunked_body_with_limits, decode_url_component, parse_all_requests,
-    parse_all_requests_with_limits, parse_form_urlencoded, parse_http_request,
-    parse_http_request_with_limits, parse_query_params, parse_uri_query, RequestParseResult,
+    decode_chunked_body_with_limits, decode_url_component, normalize_request_target,
+    parse_all_requests, parse_all_requests_with_limits, parse_form_urlencoded, parse_http_request,
+    parse_http_request_with_limits, parse_query_params, parse_uri_query, unfold_header_lines,
+    RequestParseResult,
 };
 pub use response::{
-    parse_all_responses, parse_all_responses_with_limits, parse_http_response,
-    parse_http_response_with_limits, ResponseParseResult,
+    parse_all_responses, parse_all_responses_for_request, parse_all_responses_with_limits,
+    parse_http_response, parse_http_response_for_request, parse_http_response_with_limits,
+    ResponseParseResult,
 };

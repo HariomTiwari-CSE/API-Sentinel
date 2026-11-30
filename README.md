@@ -158,7 +158,8 @@ api-sentinel/
 │   │   ├── connection_lifecycle_and_reassembly_tests.rs # Connection lifecycle, reassembly reliability & DoS queue bounds (Day 14)
 │   │   ├── error_classification_and_diagnostics_tests.rs # Error classification, redaction & bounded diagnostics (Day 15)
 │   │   ├── day16_diagnostics_validation_and_recovery_tests.rs # Diagnostics validation, recovery hardening & zero-leak tests (Day 16)
-│   │   └── day17_security_hardening_and_adversarial_tests.rs # Smuggling defenses, chunked exploits & stream isolation (Day 17)
+│   │   ├── day17_security_hardening_and_adversarial_tests.rs # Smuggling defenses, chunked exploits & stream isolation (Day 17)
+│   │   └── day18_protocol_compliance_and_compatibility_tests.rs # RFC 7230/7231 targets, obs-fold, HEAD rules & keep-alive (Day 18)
 │   ├── benches/
 │   │   ├── parser_benchmarks.rs          # Reproducible Rust benchmarks (GET, POST JSON, Chunked, Pipelined, 50-conn)
 │   │   └── bench_runner.py               # Empirical benchmark measurement runner
@@ -207,6 +208,7 @@ All tests pass cleanly:
 * Parser error classification & safe diagnostics (`ParserErrorKind` taxonomy, JWT/API-key/query redaction via `redact_sensitive_preview`, bounded `ParserDiagnostic` ring buffer, and malformed traffic recovery)
 * Parser diagnostics validation & recovery hardening (deterministic `ParserErrorKind` classification for unknown/ambiguous errors, ring buffer capacity configuration & FIFO eviction, comprehensive credential/cookie/query redaction, CRLF injection defense, multibyte UTF-8 safety, and stream recovery)
 * Parser security hardening & adversarial traffic testing (RFC 7230 §3.3.3 request smuggling defenses, chunked encoding exploit vectors, signed hex/prefix rejection, slowloris flood bounds, stream isolation, and zero-leak adversarial diagnostics)
+* HTTP protocol compliance & compatibility hardening (RFC 7230 §5.3 request target normalization for absolute/authority/asterisk forms, RFC 7230 §3.2.4 obsolete line folding unfolding, RFC 7230 §3.3.3 HEAD/CONNECT/1xx/204/304 response body rules, keep-alive/close semantics, and case-insensitive duplicate header merging)
 
 ---
 
@@ -234,7 +236,8 @@ Week 2: Detecting Attacks & Mid Review
 ├── [x] Day 16: Parser diagnostics validation & recovery hardening (ring buffer eviction, credential redaction, stream recovery & zero-panic validation).
 └── [x] Day 17: Parser security hardening & adversarial traffic testing (smuggling defenses, chunked exploits, stream isolation & zero-leak validation).
 
-Week 3: Active Defense
+Week 3: Active Defense & Protocol Compliance
+├── [x] Day 18: HTTP protocol compliance & compatibility hardening (RFC 7230/7231 targets, obs-fold, HEAD rules & keep-alive semantics).
 ├── Tell the eBPF kernel layer to block hostile IPs instantly.
 └── Add rate limiting and bot detection.
 

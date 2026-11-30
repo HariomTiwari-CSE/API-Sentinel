@@ -227,6 +227,39 @@ impl ParsedHTTPRequest {
     pub fn raw_body_bytes(&self) -> Option<&[u8]> {
         self.raw_body.as_deref()
     }
+
+    /// Retrieve a header value case-insensitively.
+    pub fn get_header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// Check if the request specifies keep-alive connection behavior per RFC 7230 §6.3.
+    ///
+    /// - For HTTP/1.1 (default): persistent unless `Connection` contains token `close`.
+    /// - For HTTP/1.0: non-persistent unless `Connection` contains token `keep-alive`.
+    pub fn is_keep_alive(&self) -> bool {
+        let is_http_10 = self.http_version.eq_ignore_ascii_case("HTTP/1.0");
+        let conn_header = self.get_header("connection");
+
+        if let Some(conn) = conn_header {
+            let tokens: Vec<&str> = conn.split(',').map(|t| t.trim()).collect();
+            if is_http_10 {
+                tokens.iter().any(|&t| t.eq_ignore_ascii_case("keep-alive"))
+            } else {
+                !tokens.iter().any(|&t| t.eq_ignore_ascii_case("close"))
+            }
+        } else {
+            !is_http_10
+        }
+    }
+
+    /// Check if the connection should be closed after this request per RFC 7230 §6.5/§6.6.
+    pub fn is_close(&self) -> bool {
+        !self.is_keep_alive()
+    }
 }
 
 fn default_http_version() -> String {
@@ -255,6 +288,39 @@ impl ParsedHTTPResponse {
     /// Retrieve the raw, unparsed body bytes captured for this response, if present.
     pub fn raw_body_bytes(&self) -> Option<&[u8]> {
         self.raw_body.as_deref()
+    }
+
+    /// Retrieve a header value case-insensitively.
+    pub fn get_header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k.eq_ignore_ascii_case(name))
+            .map(|(_, v)| v.as_str())
+    }
+
+    /// Check if the response specifies keep-alive connection behavior per RFC 7230 §6.3.
+    ///
+    /// - For HTTP/1.1 (default): persistent unless `Connection` contains token `close`.
+    /// - For HTTP/1.0: non-persistent unless `Connection` contains token `keep-alive`.
+    pub fn is_keep_alive(&self) -> bool {
+        let is_http_10 = self.http_version.eq_ignore_ascii_case("HTTP/1.0");
+        let conn_header = self.get_header("connection");
+
+        if let Some(conn) = conn_header {
+            let tokens: Vec<&str> = conn.split(',').map(|t| t.trim()).collect();
+            if is_http_10 {
+                tokens.iter().any(|&t| t.eq_ignore_ascii_case("keep-alive"))
+            } else {
+                !tokens.iter().any(|&t| t.eq_ignore_ascii_case("close"))
+            }
+        } else {
+            !is_http_10
+        }
+    }
+
+    /// Check if the connection should be closed after this response per RFC 7230 §6.5/§6.6.
+    pub fn is_close(&self) -> bool {
+        !self.is_keep_alive()
     }
 }
 
@@ -497,10 +563,7 @@ pub fn classify_error_message(msg: &str) -> ParserErrorKind {
         || lower.contains("start line")
     {
         ParserErrorKind::MalformedStartLine
-    } else if lower.contains("orphan")
-        || lower.contains("reassembly")
-        || lower.contains("stream")
-    {
+    } else if lower.contains("orphan") || lower.contains("reassembly") || lower.contains("stream") {
         ParserErrorKind::ReassemblyFailure
     } else {
         ParserErrorKind::ReassemblyFailure

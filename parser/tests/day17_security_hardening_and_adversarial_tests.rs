@@ -35,7 +35,10 @@ hello world\r\n\
 \r\n";
 
     let res = parse_http_request(raw_cl_te, 1.0, "10.0.0.1", 50000, "10.0.0.2", 80);
-    assert!(res.is_complete, "Request should parse completely via chunked encoding");
+    assert!(
+        res.is_complete,
+        "Request should parse completely via chunked encoding"
+    );
     let req = res.request.expect("Request should be parsed");
     assert_eq!(req.method, "POST");
     assert_eq!(req.path, "/api/transfer");
@@ -73,7 +76,9 @@ Transfer-Encoding: cow\r\n\
     let res = parse_http_request(raw_te_te, 1.0, "10.0.0.1", 50000, "10.0.0.2", 80);
     assert!(!res.is_complete);
     assert_eq!(res.error_kind(), Some(ParserErrorKind::FramingOrBodyError));
-    let err = res.error.expect("Should reject non-final chunked Transfer-Encoding");
+    let err = res
+        .error
+        .expect("Should reject non-final chunked Transfer-Encoding");
     assert!(err.contains("Transfer-Encoding framing conflict"));
 }
 
@@ -100,19 +105,22 @@ Transfer-Encoding : chunked\r\n\
 #[test]
 fn test_day17_chunked_signed_hex_and_prefix_attacks() {
     // Vector 1: Signed hex "+5"
-    let signed_hex = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n+5\r\nhello\r\n0\r\n\r\n";
+    let signed_hex =
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n+5\r\nhello\r\n0\r\n\r\n";
     let res1 = parse_http_response(signed_hex, 1.0);
     assert!(!res1.is_complete);
     assert_eq!(res1.error_kind(), Some(ParserErrorKind::FramingOrBodyError));
 
     // Vector 2: Hex prefix "0x5"
-    let prefix_hex = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0x5\r\nhello\r\n0\r\n\r\n";
+    let prefix_hex =
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0x5\r\nhello\r\n0\r\n\r\n";
     let res2 = parse_http_response(prefix_hex, 1.0);
     assert!(!res2.is_complete);
     assert_eq!(res2.error_kind(), Some(ParserErrorKind::FramingOrBodyError));
 
     // Vector 3: Malformed chunk extension with unescaped control character
-    let ctrl_ext = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5;ext=\x01bad\r\nhello\r\n0\r\n\r\n";
+    let ctrl_ext =
+        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5;ext=\x01bad\r\nhello\r\n0\r\n\r\n";
     let res3 = parse_http_response(ctrl_ext, 1.0);
     assert!(!res3.is_complete);
     assert_eq!(res3.error_kind(), Some(ParserErrorKind::FramingOrBodyError));
@@ -124,8 +132,14 @@ fn test_day17_chunked_truncated_body_waits_for_data() {
     let truncated_chunk = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nA\r\n1234";
     let res = parse_http_response(truncated_chunk, 1.0);
     assert!(!res.is_complete);
-    assert_eq!(res.bytes_consumed, 0, "Must not consume bytes on incomplete chunk data");
-    assert!(res.error.is_none(), "Incomplete chunk data is not a fatal error yet");
+    assert_eq!(
+        res.bytes_consumed, 0,
+        "Must not consume bytes on incomplete chunk data"
+    );
+    assert!(
+        res.error.is_none(),
+        "Incomplete chunk data is not a fatal error yet"
+    );
 }
 
 // =========================================================================
@@ -167,11 +181,19 @@ fn test_day17_slowloris_oversized_header_flood_rejection() {
     let flood = format!("GET /stream HTTP/1.1\r\nX-Spam: {}\r\n", "A".repeat(2048));
     let res = parse_http_request_with_limits(
         flood.as_bytes(),
-        1.0, "10.0.0.1", 1234, "10.0.0.2", 80, &limits,
+        1.0,
+        "10.0.0.1",
+        1234,
+        "10.0.0.2",
+        80,
+        &limits,
     );
     assert!(!res.is_complete);
     assert_eq!(res.error_kind(), Some(ParserErrorKind::LimitViolation));
-    assert!(res.bytes_consumed > 0, "Must consume/drain buffer to prevent memory exhaustion");
+    assert!(
+        res.bytes_consumed > 0,
+        "Must consume/drain buffer to prevent memory exhaustion"
+    );
 }
 
 // =========================================================================
@@ -187,25 +209,46 @@ fn test_day17_stream_isolation_adversarial_vs_legitimate() {
 
     // 1. Attacker sends smuggling / malformed attack on Connection A
     let attack_payload = b"POST /smuggle HTTP/1.1\r\nTransfer-Encoding : chunked\r\n\r\nGARBAGE";
-    let recs_a = reassembler.feed_raw(conn_attacker, 100.0, TrafficDirection::Ingress, attack_payload);
-    assert!(recs_a.is_empty(), "Attack payload should not emit valid records");
+    let recs_a = reassembler.feed_raw(
+        conn_attacker,
+        100.0,
+        TrafficDirection::Ingress,
+        attack_payload,
+    );
+    assert!(
+        recs_a.is_empty(),
+        "Attack payload should not emit valid records"
+    );
     assert_eq!(reassembler.error_count(ParserErrorKind::InvalidHeader), 1);
 
     // 2. Legitimate user sends request on Connection B
-    let legit_req = b"GET /api/v1/profile HTTP/1.1\r\nHost: api.sentinel\r\nX-User-Id: alice_user\r\n\r\n";
+    let legit_req =
+        b"GET /api/v1/profile HTTP/1.1\r\nHost: api.sentinel\r\nX-User-Id: alice_user\r\n\r\n";
     let recs_b1 = reassembler.feed_raw(conn_legit, 100.1, TrafficDirection::Ingress, legit_req);
-    assert!(recs_b1.is_empty(), "Legitimate request buffered waiting for response");
+    assert!(
+        recs_b1.is_empty(),
+        "Legitimate request buffered waiting for response"
+    );
 
     // 3. Attacker sends another corrupted fragment
     let attack_payload2 = b"BADMETHOD /break HTTP/1.1\r\n\r\n";
-    reassembler.feed_raw(conn_attacker, 100.15, TrafficDirection::Ingress, attack_payload2);
+    reassembler.feed_raw(
+        conn_attacker,
+        100.15,
+        TrafficDirection::Ingress,
+        attack_payload2,
+    );
 
     // 4. Legitimate server responds on Connection B
     let legit_resp = b"HTTP/1.1 200 OK\r\nContent-Length: 16\r\n\r\n{\"status\":\"good\"}";
     let recs_b2 = reassembler.feed_raw(conn_legit, 100.125, TrafficDirection::Egress, legit_resp);
 
     // 5. Verify complete stream isolation: Connection B successfully emitted its record!
-    assert_eq!(recs_b2.len(), 1, "Connection B must emit record cleanly despite Connection A attacks");
+    assert_eq!(
+        recs_b2.len(),
+        1,
+        "Connection B must emit record cleanly despite Connection A attacks"
+    );
     let rec = &recs_b2[0];
     assert_eq!(rec.user, "alice_user");
     assert_eq!(rec.method, "GET");
@@ -218,8 +261,14 @@ fn test_day17_stream_isolation_adversarial_vs_legitimate() {
     let diags = reassembler.diagnostics();
     assert_eq!(diags.len(), 2);
     for d in diags {
-        assert!(d.connection_id.contains("44444"), "All errors must be attributed to attacker connection");
-        assert!(!d.connection_id.contains("55555"), "Legitimate connection must have zero errors");
+        assert!(
+            d.connection_id.contains("44444"),
+            "All errors must be attributed to attacker connection"
+        );
+        assert!(
+            !d.connection_id.contains("55555"),
+            "Legitimate connection must have zero errors"
+        );
     }
 }
 
@@ -233,7 +282,8 @@ fn test_day17_zero_leak_credential_exposure_under_attack() {
     let conn = "10.0.0.99:54321->10.0.0.1:8080";
 
     // Adversarial malformed request attempting to leak bearer token and secret query param
-    let evil_traffic = b"MALFORMED_METHOD /admin?token=SUPER_SECRET_TOKEN_XYZ&api_key=SECRET_KEY_123 HTTP/1.1\r\n\
+    let evil_traffic =
+        b"MALFORMED_METHOD /admin?token=SUPER_SECRET_TOKEN_XYZ&api_key=SECRET_KEY_123 HTTP/1.1\r\n\
 Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZG1pbiJ9.secret_signature\r\n\
 Cookie: session_id=SECRET_SESSION_456\r\n\
 \r\n";
@@ -243,9 +293,21 @@ Cookie: session_id=SECRET_SESSION_456\r\n\
     let diags = reassembler.diagnostics();
     assert!(!diags.is_empty());
     for d in diags {
-        assert!(!d.message.contains("SUPER_SECRET_TOKEN_XYZ"), "Secret query token must be redacted");
-        assert!(!d.message.contains("SECRET_KEY_123"), "Secret API key must be redacted");
-        assert!(!d.message.contains("secret_signature"), "JWT signature must be redacted");
-        assert!(!d.message.contains("SECRET_SESSION_456"), "Cookie session ID must be redacted");
+        assert!(
+            !d.message.contains("SUPER_SECRET_TOKEN_XYZ"),
+            "Secret query token must be redacted"
+        );
+        assert!(
+            !d.message.contains("SECRET_KEY_123"),
+            "Secret API key must be redacted"
+        );
+        assert!(
+            !d.message.contains("secret_signature"),
+            "JWT signature must be redacted"
+        );
+        assert!(
+            !d.message.contains("SECRET_SESSION_456"),
+            "Cookie session ID must be redacted"
+        );
     }
 }

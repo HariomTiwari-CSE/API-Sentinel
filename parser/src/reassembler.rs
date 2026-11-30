@@ -17,7 +17,7 @@ use crate::models::{
     ParserDiagnostic, ParserErrorKind, ParserLimits, RawFragment, Record, TrafficDirection,
 };
 use crate::request::parse_http_request_with_limits;
-use crate::response::parse_http_response_with_limits;
+use crate::response::{parse_http_response_for_request, parse_http_response_with_limits};
 use std::collections::{HashMap, VecDeque};
 
 /// Tracks the byte buffers and in-flight transactions for a single TCP connection.
@@ -408,9 +408,11 @@ impl HttpParser for StreamReassembler {
                         break;
                     }
 
-                    let res = parse_http_response_with_limits(
+                    let pending_method = state.pending_requests.first().map(|r| r.method.as_str());
+                    let res = parse_http_response_for_request(
                         &state.egress_buffer[cursor..],
                         fragment.ts,
+                        pending_method,
                         &limits,
                     );
 
@@ -448,7 +450,10 @@ impl HttpParser for StreamReassembler {
                             self.unmatched_responses_count += 1;
                             pending_diags.push((
                                 ParserErrorKind::ReassemblyFailure,
-                                format!("Orphan response (status {}) received without pending request", resp.status),
+                                format!(
+                                    "Orphan response (status {}) received without pending request",
+                                    resp.status
+                                ),
                             ));
                             let client_ip = if !dst_ip.is_empty() {
                                 dst_ip.clone()
@@ -501,13 +506,7 @@ impl HttpParser for StreamReassembler {
         }
 
         for (kind, msg) in pending_diags {
-            self.record_diagnostic(
-                fragment.ts,
-                &diag_conn_id,
-                fragment.direction,
-                kind,
-                &msg,
-            );
+            self.record_diagnostic(fragment.ts, &diag_conn_id, fragment.direction, kind, &msg);
         }
 
         finalized_records

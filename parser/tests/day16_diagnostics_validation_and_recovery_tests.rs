@@ -174,13 +174,20 @@ fn test_day16_redaction_exhaustive_credential_types() {
 
 #[test]
 fn test_day16_redaction_crlf_log_injection_defense() {
-    let injection_attempt = "GET /normal HTTP/1.1\r\nINJECTED_HEADER: evil\r\n\x00\x1b[31mFAKE LOG ENTRY";
+    let injection_attempt =
+        "GET /normal HTTP/1.1\r\nINJECTED_HEADER: evil\r\n\x00\x1b[31mFAKE LOG ENTRY";
     let sanitized = redact_sensitive_preview(injection_attempt, 120);
 
-    assert!(!sanitized.contains('\r'), "Carriage return must be stripped");
+    assert!(
+        !sanitized.contains('\r'),
+        "Carriage return must be stripped"
+    );
     assert!(!sanitized.contains('\n'), "Newline must be stripped");
     assert!(!sanitized.contains('\0'), "Null byte must be stripped");
-    assert!(!sanitized.contains('\x1b'), "Escape character must be stripped");
+    assert!(
+        !sanitized.contains('\x1b'),
+        "Escape character must be stripped"
+    );
     assert!(sanitized.contains("GET /normal HTTP/1.1"));
 }
 
@@ -229,7 +236,9 @@ fn test_day16_diagnostic_ring_buffer_fifo_eviction() {
     for (idx, entry) in diags.iter().enumerate() {
         let expected_method_num = 15 + idx;
         assert!(
-            entry.message.contains(&format!("BAD_METHOD_{}", expected_method_num)),
+            entry
+                .message
+                .contains(&format!("BAD_METHOD_{}", expected_method_num)),
             "Expected diagnostic message to contain BAD_METHOD_{}, got: {}",
             expected_method_num,
             entry.message
@@ -246,7 +255,9 @@ fn test_day16_diagnostic_ring_buffer_fifo_eviction() {
     // 4. Dynamic downsizing: reduce capacity to 3 -> oldest 2 must be evicted immediately
     reassembler.set_max_diagnostics(3);
     assert_eq!(reassembler.diagnostics().len(), 3);
-    assert!(reassembler.diagnostics()[0].message.contains("BAD_METHOD_17"));
+    assert!(reassembler.diagnostics()[0]
+        .message
+        .contains("BAD_METHOD_17"));
 
     // 5. Clear diagnostics resets buffer and counts cleanly
     reassembler.clear_diagnostics();
@@ -274,7 +285,8 @@ fn test_day16_ingress_stream_recovery_after_garbage() {
     assert_eq!(reassembler.total_errors(), 1);
 
     // 2. Send valid HTTP GET request immediately on the same connection
-    let valid_req = b"GET /api/v1/status HTTP/1.1\r\nHost: sentinel.internal\r\nX-User-Id: operator_1\r\n\r\n";
+    let valid_req =
+        b"GET /api/v1/status HTTP/1.1\r\nHost: sentinel.internal\r\nX-User-Id: operator_1\r\n\r\n";
     let recs2 = reassembler.feed_raw(conn_id, 1.1, TrafficDirection::Ingress, valid_req);
     assert!(recs2.is_empty(), "Waiting for response");
 
@@ -308,7 +320,10 @@ fn test_day16_egress_stream_recovery_after_malformed_response() {
     let bad_resp = b"HTTP/1.1 9999 InvalidStatus\r\n\r\n";
     let recs_bad = reassembler.feed_raw(conn_id, 10.2, TrafficDirection::Egress, bad_resp);
     assert!(recs_bad.is_empty());
-    assert_eq!(reassembler.error_count(ParserErrorKind::MalformedStartLine), 1);
+    assert_eq!(
+        reassembler.error_count(ParserErrorKind::MalformedStartLine),
+        1
+    );
 
     // 3. Send valid response for the first pending request
     let resp1 = b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nr1";

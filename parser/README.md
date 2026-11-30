@@ -53,7 +53,8 @@ parser/
 │   ├── connection_lifecycle_and_reassembly_tests.rs # Connection lifecycle, reassembly reliability & DoS queue bounds (Day 14)
 │   ├── error_classification_and_diagnostics_tests.rs # Error classification, redaction & bounded diagnostics (Day 15)
 │   ├── day16_diagnostics_validation_and_recovery_tests.rs # Diagnostics validation, recovery hardening & zero-leak tests (Day 16)
-│   └── day17_security_hardening_and_adversarial_tests.rs # Smuggling defenses, chunked exploits & stream isolation (Day 17)
+│   ├── day17_security_hardening_and_adversarial_tests.rs # Smuggling defenses, chunked exploits & stream isolation (Day 17)
+│   └── day18_protocol_compliance_and_compatibility_tests.rs # RFC 7230/7231 targets, obs-fold, HEAD rules & keep-alive (Day 18)
 └── README.md                         # This documentation
 ```
 
@@ -132,6 +133,9 @@ Tests cover:
 * Day 13 Public API review & integration readiness: Crate root public interface (`api_sentinel_parser::*`), ambiguity-free downstream caller identity (`is_anonymous()`, `is_orphan()`), forward/backward JSON schema resilience, and connection lifecycle management
 * Day 14 Connection lifecycle & stream reassembly reliability: 50-cycle connection creation/reset/reconnect, byte-by-byte trickle fragmentation, boundary splits, pipelining with delayed responses, pending-request queue limits, and active vs. idle connection discrimination
 * Day 15 Error classification & safe diagnostics: Deterministic `ParserErrorKind` taxonomy (`IncompleteData`, `MalformedStartLine`, `InvalidHeader`, `FramingOrBodyError`, `LimitViolation`, `ReassemblyFailure`), credential/JWT/query redaction (`redact_sensitive_preview`), bounded diagnostic ring buffer (`ParserDiagnostic`), and malformed traffic recovery
+* Day 16 Diagnostics validation & recovery hardening: Deterministic unknown error classification, ring buffer eviction, multi-layer credential and query string redaction, and stream state recovery after malformed requests
+* Day 17 Security hardening & adversarial traffic testing: RFC 7230 §3.3.3 request smuggling defenses (CL-TE, TE-CL non-final chunked, TE-TE), chunked exploit vectors, Slowloris protection, multi-stream isolation, and zero-leak guarantees
+* Day 18 HTTP protocol compliance & compatibility hardening: RFC 7230 §5.3 request target normalization (origin-form, absolute-form, authority-form, asterisk-form), RFC 7230 §3.2.4 obsolete line folding (obs-fold) unfolding, RFC 7230 §3.3.3 special response body rules (HEAD zero-body termination, 1xx/204/304, CONNECT tunnel), persistent connection keep-alive semantics (`is_keep_alive()`, `is_close()`), and case-insensitive duplicate header comma-merging
 
 ---
 
@@ -141,9 +145,12 @@ Measured on host system using `parser/benches/bench_runner.py`:
 
 | Benchmark Scenario | Latency per Op | Throughput | Wire Bandwidth | Stability |
 | :--- | :---: | :---: | :---: | :---: |
-| **Simple GET Requests** | **0.93 µs** | **1,071,600 req/s** | 137.96 MB/s | ✅ Passed |
-| **POST Requests (JSON Body)** | **2.98 µs** | **335,826 req/s** | 67.58 MB/s | ✅ Passed |
-| **Chunked Responses** | **0.66 µs** | **1,510,528 resp/s** | 207.44 MB/s | ✅ Passed |
-| **Pipelined Traffic (4x batch)** | **0.17 µs** | **5,821,433 req/s** | 266.48 MB/s | ✅ Passed |
-| **50 Concurrent Streams** | **0.32 µs** | **3,114,915 tx/s** | Zero cross-talk | ✅ Passed |
+| **Simple GET Requests** | **0.91 µs** | **1,100,812 req/s** | 141.73 MB/s | ✅ Passed |
+| **POST Requests (JSON Body)** | **2.72 µs** | **367,893 req/s** | 74.03 MB/s | ✅ Passed |
+| **Chunked Responses** | **0.59 µs** | **1,686,204 resp/s** | 231.56 MB/s | ✅ Passed |
+| **Pipelined Traffic (4x batch)** | **0.15 µs** | **6,749,916 req/s** | 308.99 MB/s | ✅ Passed |
+| **50 Concurrent Streams** | **0.29 µs** | **3,499,489 tx/s** | Zero cross-talk | ✅ Passed |
+| **Diagnostics & Redaction** | **4.59 µs** | **217,816 ops/s** | Bounded Memory | ✅ Passed |
+| **Adversarial Mixed Traffic** | **0.34 µs** | **2,923,019 ops/s** | Smuggling Defended | ✅ Passed |
+| **RFC Compliance & Obs-Fold** | **1.01 µs** | **989,112 req/s** | 175.45 MB/s | ✅ Passed |
 

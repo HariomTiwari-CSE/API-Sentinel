@@ -16,7 +16,7 @@ use crate::models::{
 };
 use crate::request::{
     decode_body_content, decode_body_content_with_limits, decode_chunked_body_with_limits,
-    find_header_boundary,
+    find_header_boundary, unfold_header_lines,
 };
 use std::collections::HashMap;
 
@@ -51,6 +51,19 @@ pub fn parse_http_response(data: &[u8], ts: f64) -> ResponseParseResult {
 pub fn parse_http_response_with_limits(
     data: &[u8],
     ts: f64,
+    limits: &ParserLimits,
+) -> ResponseParseResult {
+    parse_http_response_for_request(data, ts, None, limits)
+}
+
+/// Parse a single HTTP/1.x response with request-method context, configurable limits, and RFC 7230 §3.3.3 rules.
+///
+/// If `request_method` is `Some("HEAD")` or (for 2xx) `Some("CONNECT")`, the response body is always terminated
+/// at the header delimiter (`body_start`) regardless of `Content-Length` or `Transfer-Encoding`.
+pub fn parse_http_response_for_request(
+    data: &[u8],
+    ts: f64,
+    request_method: Option<&str>,
     limits: &ParserLimits,
 ) -> ResponseParseResult {
     if data.is_empty() {
@@ -224,14 +237,8 @@ pub fn parse_http_response_with_limits(
         default_status_text(status_code).to_string()
     };
 
-    // 4. Parse Header Lines (pre-allocated to avoid rehashing for typical header counts)
-    let mut headers: HashMap<String, String> = HashMap::with_capacity(16);
-    let mut content_type = String::new();
-    let mut content_length: Option<usize> = None;
-    let mut is_chunked = false;
-    let mut header_count = 0;
-    let mut raw_te_codings: Vec<String> = Vec::new();
-
+    // 4. Parse Header Lines with RFC 7230 §3.2.4 obsolete line folding (obs-fold) support
+    let mut raw_lines: Vec<&str> = Vec::new();
     for line in line_iter {
         if line.contains('\r') {
             return ResponseParseResult {
@@ -241,7 +248,29 @@ pub fn parse_http_response_with_limits(
                 error: Some("Invalid bare CR in response header line".to_string()),
             };
         }
+        raw_lines.push(line);
+    }
 
+    let header_lines = match unfold_header_lines(raw_lines.into_iter()) {
+        Ok(lines) => lines,
+        Err(err) => {
+            return ResponseParseResult {
+                response: None,
+                bytes_consumed: body_start,
+                is_complete: false,
+                error: Some(err),
+            };
+        }
+    };
+
+    let mut headers: HashMap<String, String> = HashMap::with_capacity(16);
+    let mut content_type = String::new();
+    let mut content_length: Option<usize> = None;
+    let mut is_chunked = false;
+    let mut header_count = 0;
+    let mut raw_te_codings: Vec<String> = Vec::new();
+
+    for line in &header_lines {
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;
@@ -305,7 +334,7 @@ pub fn parse_http_response_with_limits(
                 error: Some("Empty header name before colon delimiter".to_string()),
             };
         }
-        let h_val = val.trim().to_string();
+        let h_val = val.trim_matches(|c| c == ' ' || c == '\t').to_string();
         let lower_name = h_name.to_lowercase();
 
         if lower_name == "content-type" {
@@ -363,7 +392,10 @@ pub fn parse_http_response_with_limits(
         if let Some(last) = raw_te_codings.last() {
             if last.eq_ignore_ascii_case("chunked") {
                 is_chunked = true;
-            } else if raw_te_codings.iter().any(|c| c.eq_ignore_ascii_case("chunked")) {
+            } else if raw_te_codings
+                .iter()
+                .any(|c| c.eq_ignore_ascii_case("chunked"))
+            {
                 return ResponseParseResult {
                     response: None,
                     bytes_consumed: body_start,
@@ -388,10 +420,22 @@ pub fn parse_http_response_with_limits(
     }
 
     // 5. Determine Body Boundaries
-    // RFC 7230 §3.3.3: 1xx, 204, 304 MUST NOT include a message body.
+    // RFC 7230 §3.3.3:
+    // 1. Any response to a HEAD request and any response with a 1xx (Informational),
+    //    204 (No Content), or 304 (Not Modified) status code is always terminated by
+    //    the first empty line after the header fields, regardless of the header fields
+    //    present in the message, and thus cannot contain a message body.
+    // 2. Any 2xx (Successful) response to a CONNECT request ceases after the 2xx status line
+    //    and headers and becomes a tunnel.
     let available_body = &data[body_start..];
+    let is_head_response = request_method.map_or(false, |m| m.eq_ignore_ascii_case("HEAD"));
+    let is_connect_tunnel = request_method.map_or(false, |m| m.eq_ignore_ascii_case("CONNECT"))
+        && (200..300).contains(&status_code);
+    let is_bodyless_status =
+        status_code == 204 || status_code == 304 || (100..200).contains(&status_code);
+
     let (raw_body_bytes, total_consumed) =
-        if status_code == 204 || status_code == 304 || (100..200).contains(&status_code) {
+        if is_head_response || is_connect_tunnel || is_bodyless_status {
             (Vec::new(), body_start)
         } else if is_chunked {
             let (chunk_body, wire_consumed, complete, chunk_err) =
@@ -507,6 +551,29 @@ pub fn parse_all_responses_with_limits(
     while offset < data.len() {
         let remaining = &data[offset..];
         let res = parse_http_response_with_limits(remaining, ts, limits);
+        if !res.is_complete || res.response.is_none() || res.bytes_consumed == 0 {
+            break;
+        }
+        responses.push(res.response.unwrap());
+        offset += res.bytes_consumed;
+    }
+
+    responses
+}
+
+/// Parse all pipelined or consecutive responses present in a buffer for a given request method with limits.
+pub fn parse_all_responses_for_request(
+    data: &[u8],
+    ts: f64,
+    request_method: Option<&str>,
+    limits: &ParserLimits,
+) -> Vec<ParsedHTTPResponse> {
+    let mut responses = Vec::new();
+    let mut offset = 0;
+
+    while offset < data.len() {
+        let remaining = &data[offset..];
+        let res = parse_http_response_for_request(remaining, ts, request_method, limits);
         if !res.is_complete || res.response.is_none() || res.bytes_consumed == 0 {
             break;
         }

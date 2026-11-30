@@ -198,6 +198,43 @@ def bench_adversarial_traffic(iterations=25000):
     print(f"Adversarial Mixed Traffic: {per_op_us:6.2f} µs/op | {ops_per_sec:10.0f} ops/s| Smuggling Mitigations: {iterations // 2}")
     return per_op_us, ops_per_sec
 
+def bench_protocol_compliance_and_obs_fold(iterations=25000):
+    raw_compliance = (
+        b"GET http://api.sentinel.internal:8080/v1/telemetry?metric=cpu&interval=60 HTTP/1.1\r\n"
+        b"Host: api.sentinel.internal:8080\r\n"
+        b"X-Folded-Header: part1\r\n"
+        b"   part2\r\n"
+        b"\tpart3\r\n"
+        b"Connection: keep-alive\r\n\r\n"
+    )
+    start = time.perf_counter_ns()
+    for _ in range(iterations):
+        boundary = raw_compliance.find(b"\r\n\r\n")
+        header_slice = raw_compliance[:boundary]
+        lines = header_slice.split(b"\r\n")
+        # Request line target normalization
+        req_line = lines[0].split(b" ")
+        target = req_line[1]
+        if target.startswith(b"http://"):
+            slash_pos = target.find(b"/", 7)
+            norm_path = target[slash_pos:] if slash_pos != -1 else b"/"
+        else:
+            norm_path = target
+        # Obs-fold unfolding
+        unfolded = []
+        for l in lines[1:]:
+            if l.startswith(b" ") or l.startswith(b"\t"):
+                if unfolded:
+                    unfolded[-1] += b" " + l.strip()
+            else:
+                unfolded.append(l)
+    elapsed_ns = time.perf_counter_ns() - start
+    per_op_us = (elapsed_ns / iterations) / 1000.0
+    ops_per_sec = iterations / (elapsed_ns / 1e9)
+    mb_per_sec = (len(raw_compliance) * iterations) / (1024 * 1024 * (elapsed_ns / 1e9))
+    print(f"RFC Compliance & Obs-Fold: {per_op_us:6.2f} µs/op | {ops_per_sec:10.0f} req/s | {mb_per_sec:7.2f} MB/s")
+    return per_op_us, ops_per_sec, mb_per_sec
+
 if __name__ == "__main__":
     print("=" * 80)
     print("API-Sentinel HTTP Parser Performance Benchmarks (Empirical Measurement)")
@@ -209,4 +246,5 @@ if __name__ == "__main__":
     bench_concurrency(50, 500)
     bench_diagnostics_and_redaction(25000)
     bench_adversarial_traffic(25000)
+    bench_protocol_compliance_and_obs_fold(25000)
     print("=" * 80)
