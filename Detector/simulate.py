@@ -74,3 +74,26 @@ def generate(seed: int = 7) -> list[dict]:
             emit(t, user, "user", "POST", "/api/orders", 201, {"id": new}, req={"item": "book"})
             t += rng.uniform(1, 3)
             emit(t, user, "user", "GET", f"/api/orders/{new}", 200, order_body(new))
+for idx, user in enumerate(BENIGN_USERS):
+        shopper(user, rng.uniform(0, 40), idx, deeplink=(user == "heidi"))
+
+    # admin using admin functions and reading arbitrary orders (legitimate)
+    for k, t in enumerate((20, 35, 50)):
+        emit(t, "root", "admin", "GET", "/api/admin/users", 200, {"data": [{"id": 1}]})
+        emit(t + 1, "root", "admin", "DELETE", f"/api/users/{900 + k}", 204)
+        oid = rng.choice(list(orders)[:24])
+        emit(t + 2, "root", "admin", "GET", f"/api/orders/{oid}", 200, order_body(oid))
+
+    # BOLA attacker: legit browsing, then ID enumeration
+    own = mine("mallory")
+    emit(90, "mallory", "user", "GET", "/api/orders", 200, {"data": [{"id": i} for i in own]})
+
+for k, oid in enumerate(own):
+    emit(91 + k, "mallory", "user", "GET", f"/api/orders/{oid}", 200, order_body(oid))
+for k, oid in enumerate(range(1001, 1041)):
+    ts = 100 + 0.25 * k
+    if oid in orders:
+        label = "benign" if orders[oid] == "mallory" else "bola_attack"
+        emit(ts, "mallory", "user", "GET", f"/api/orders/{oid}", 200, order_body(oid), label)
+    else:
+        emit(ts, "mallory", "user", "GET", f"/api/orders/{oid}", 404, {"error": "not found"}, "bola_attack")
