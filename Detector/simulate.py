@@ -97,3 +97,11 @@ for k, oid in enumerate(range(1001, 1041)):
         emit(ts, "mallory", "user", "GET", f"/api/orders/{oid}", 200, order_body(oid), label)
     else:
         emit(ts, "mallory", "user", "GET", f"/api/orders/{oid}", 404, {"error": "not found"}, "bola_attack")
+ # BFLA attacker: normal user calling admin functions
+    emit(118, "trudy", "user", "GET", "/api/profile", 200, {"id": 700, "name": "trudy"})
+    emit(125, "trudy", "user", "GET", "/api/admin/users", 200, {"data": [{"id": 1}]}, "bfla_attack")
+    emit(126, "trudy", "user", "GET", "/api/admin/reports", 200, {"data": []}, "bfla_attack")
+    emit(127, "trudy", "user", "DELETE", "/api/users/42", 204, None, "bfla_attack")
+
+    events.sort(key=lambda e: e["ts"])
+    return events
