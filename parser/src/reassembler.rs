@@ -46,19 +46,28 @@ impl ConnectionState {
     /// Append incoming request bytes to the ingress buffer.
     pub fn append_ingress(&mut self, chunk: &[u8], ts: f64) {
         self.ingress_buffer.extend_from_slice(chunk);
-        self.last_activity = ts;
+        if ts.is_finite() {
+            self.last_activity = ts;
+        }
     }
 
     /// Append incoming response bytes to the egress buffer.
     pub fn append_egress(&mut self, chunk: &[u8], ts: f64) {
         self.egress_buffer.extend_from_slice(chunk);
-        self.last_activity = ts;
+        if ts.is_finite() {
+            self.last_activity = ts;
+        }
     }
 
     /// Calculate round-trip transaction latency in milliseconds.
     pub fn calculate_latency_ms(&self, req: &ParsedHTTPRequest, resp: &ParsedHTTPResponse) -> f64 {
-        if req.ts > 0.0 && resp.ts >= req.ts {
-            ((resp.ts - req.ts) * 1000.0 * 100.0).round() / 100.0
+        if req.ts.is_finite() && resp.ts.is_finite() && req.ts > 0.0 && resp.ts >= req.ts {
+            let ms = ((resp.ts - req.ts) * 1000.0 * 100.0).round() / 100.0;
+            if ms.is_finite() {
+                ms
+            } else {
+                0.0
+            }
         } else {
             0.0
         }
@@ -108,24 +117,20 @@ pub fn canonical_connection_key(conn_id: &str) -> String {
 
 /// Parse source IP and port from a connection ID string (e.g. "10.0.0.5:45000->10.0.0.1:8080").
 pub fn parse_endpoints(conn_id: &str) -> (String, u16, String, u16) {
+    let split_endpoint = |ep: &str| -> (String, u16) {
+        let trimmed = ep.trim();
+        let (ip, port) = trimmed.rsplit_once(':').unwrap_or((trimmed, "0"));
+        (ip.to_string(), port.parse().unwrap_or(0))
+    };
+
     if let Some((src, dst)) = conn_id.split_once("->") {
-        let (s_ip, s_port) = src.trim().split_once(':').unwrap_or((src.trim(), "0"));
-        let (d_ip, d_port) = dst.trim().split_once(':').unwrap_or((dst.trim(), "0"));
-        (
-            s_ip.to_string(),
-            s_port.parse().unwrap_or(0),
-            d_ip.to_string(),
-            d_port.parse().unwrap_or(0),
-        )
+        let (s_ip, s_port) = split_endpoint(src);
+        let (d_ip, d_port) = split_endpoint(dst);
+        (s_ip, s_port, d_ip, d_port)
     } else if let Some((src, dst)) = conn_id.split_once("<->") {
-        let (s_ip, s_port) = src.trim().split_once(':').unwrap_or((src.trim(), "0"));
-        let (d_ip, d_port) = dst.trim().split_once(':').unwrap_or((dst.trim(), "0"));
-        (
-            s_ip.to_string(),
-            s_port.parse().unwrap_or(0),
-            d_ip.to_string(),
-            d_port.parse().unwrap_or(0),
-        )
+        let (s_ip, s_port) = split_endpoint(src);
+        let (d_ip, d_port) = split_endpoint(dst);
+        (s_ip, s_port, d_ip, d_port)
     } else {
         (String::new(), 0, String::new(), 0)
     }
@@ -147,6 +152,35 @@ const BUFFER_SHRINK_THRESHOLD: usize = 64 * 1024;
 const BUFFER_SHRINK_TARGET: usize = 4096;
 /// Maximum number of diagnostic entries retained in memory to prevent unbounded growth.
 const DEFAULT_MAX_DIAGNOSTICS: usize = 128;
+/// Default maximum concurrent tracked TCP connections to protect against connection-flood exhaustion.
+const DEFAULT_MAX_CONNECTIONS: usize = 10_000;
+
+/// Enforce per-stream buffer cap on incomplete data and shrink excess capacity after drain.
+fn enforce_buffer_bounds(
+    buf: &mut Vec<u8>,
+    limits: &ParserLimits,
+    label: &str,
+    pending_diags: &mut Vec<(ParserErrorKind, String)>,
+) {
+    let max_stream_buf = limits
+        .max_header_size
+        .saturating_add(limits.max_body_size.saturating_mul(2));
+    if buf.len() > max_stream_buf {
+        pending_diags.push((
+            ParserErrorKind::LimitViolation,
+            format!(
+                "{} buffer size {} exceeds maximum stream bound {}; dropping stalled buffer",
+                label,
+                buf.len(),
+                max_stream_buf
+            ),
+        ));
+        buf.clear();
+    }
+    if buf.is_empty() && buf.capacity() > BUFFER_SHRINK_THRESHOLD {
+        buf.shrink_to(BUFFER_SHRINK_TARGET);
+    }
+}
 
 /// Core stream reassembly engine that buffers network fragments, parses HTTP/1.x
 /// transactions, matches requests with responses in FIFO order, and emits standardized `Record`s.
@@ -160,6 +194,7 @@ pub struct StreamReassembler {
     pub last_sweep_ts: f64,
     pub diagnostics: VecDeque<ParserDiagnostic>,
     pub max_diagnostics: usize,
+    pub max_connections: usize,
     pub error_counts: HashMap<ParserErrorKind, usize>,
 }
 
@@ -197,7 +232,51 @@ impl StreamReassembler {
             last_sweep_ts: 0.0,
             diagnostics: VecDeque::with_capacity(max_diagnostics),
             max_diagnostics,
+            max_connections: DEFAULT_MAX_CONNECTIONS,
             error_counts: HashMap::new(),
+        }
+    }
+
+    /// Builder method to configure maximum concurrent tracked connections (0 = unlimited).
+    pub fn with_max_connections(mut self, max: usize) -> Self {
+        self.set_max_connections(max);
+        self
+    }
+
+    /// Set maximum concurrent tracked connections (0 = unlimited).
+    pub fn set_max_connections(&mut self, max: usize) {
+        self.max_connections = max;
+        if max > 0 {
+            while self.connections.len() > max {
+                if !self.evict_one_connection() {
+                    break;
+                }
+            }
+        }
+    }
+
+    /// Evict a single stale connection, preferring idle connections before active ones.
+    fn evict_one_connection(&mut self) -> bool {
+        let victim_key = self
+            .connections
+            .iter()
+            .min_by(|(_, a), (_, b)| {
+                let idle_cmp = b.is_idle().cmp(&a.is_idle());
+                if idle_cmp != std::cmp::Ordering::Equal {
+                    return idle_cmp;
+                }
+                a.last_activity
+                    .partial_cmp(&b.last_activity)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|(k, _)| k.clone());
+
+        if let Some(key) = victim_key {
+            self.connections.remove(&key);
+            self.swept_connections_count += 1;
+            true
+        } else {
+            false
         }
     }
 
@@ -304,13 +383,19 @@ impl StreamReassembler {
 
 impl HttpParser for StreamReassembler {
     fn feed_fragment(&mut self, fragment: &RawFragment) -> Vec<Record> {
+        let safe_ts = if fragment.ts.is_finite() {
+            fragment.ts
+        } else {
+            0.0
+        };
+
         // Throttled periodic cleanup of expired idle connections (avoids O(N) scan on every packet)
-        if fragment.ts > 0.0 && self.idle_timeout_secs > 0.0 {
+        if safe_ts > 0.0 && self.idle_timeout_secs > 0.0 {
             let sweep_interval = (self.idle_timeout_secs / 4.0).max(1.0);
             if self.last_sweep_ts == 0.0 {
-                self.last_sweep_ts = fragment.ts;
-            } else if fragment.ts - self.last_sweep_ts >= sweep_interval {
-                self.sweep_idle_connections(fragment.ts);
+                self.last_sweep_ts = safe_ts;
+            } else if safe_ts - self.last_sweep_ts >= sweep_interval {
+                self.sweep_idle_connections(safe_ts);
             }
         }
 
@@ -319,17 +404,36 @@ impl HttpParser for StreamReassembler {
         let (src_ip, src_port, dst_ip, dst_port) = parse_endpoints(&fragment.connection_id);
 
         let limits = self.limits;
-        let state = self
-            .connections
-            .entry(canon_id.clone())
-            .or_insert_with(|| ConnectionState::new(canon_id, fragment.ts));
-
         let mut finalized_records = Vec::new();
         let mut pending_diags: Vec<(ParserErrorKind, String)> = Vec::new();
 
+        // Protect against connection-table exhaustion floods
+        if !self.connections.contains_key(&canon_id)
+            && self.max_connections > 0
+            && self.connections.len() >= self.max_connections
+        {
+            if safe_ts > 0.0 && self.idle_timeout_secs > 0.0 {
+                self.sweep_idle_connections(safe_ts);
+            }
+            if self.connections.len() >= self.max_connections && self.evict_one_connection() {
+                pending_diags.push((
+                    ParserErrorKind::LimitViolation,
+                    format!(
+                        "Connection table limit {} reached; evicted oldest stale connection",
+                        self.max_connections
+                    ),
+                ));
+            }
+        }
+
+        let state = self
+            .connections
+            .entry(canon_id.clone())
+            .or_insert_with(|| ConnectionState::new(canon_id, safe_ts));
+
         match fragment.direction {
             TrafficDirection::Ingress => {
-                state.append_ingress(&fragment.payload, fragment.ts);
+                state.append_ingress(&fragment.payload, safe_ts);
 
                 // Drain complete requests from ingress buffer using cursor to avoid repeated memmove shifts
                 let mut cursor = 0;
@@ -340,7 +444,7 @@ impl HttpParser for StreamReassembler {
 
                     let res = parse_http_request_with_limits(
                         &state.ingress_buffer[cursor..],
-                        fragment.ts,
+                        safe_ts,
                         &src_ip,
                         src_port,
                         &dst_ip,
@@ -391,15 +495,16 @@ impl HttpParser for StreamReassembler {
                     state.ingress_buffer.drain(..cursor);
                 }
 
-                // Release excess allocated memory after large payloads drain
-                if state.ingress_buffer.is_empty()
-                    && state.ingress_buffer.capacity() > BUFFER_SHRINK_THRESHOLD
-                {
-                    state.ingress_buffer.shrink_to(BUFFER_SHRINK_TARGET);
-                }
+                // Release excess allocated memory and bound stalled incomplete buffers
+                enforce_buffer_bounds(
+                    &mut state.ingress_buffer,
+                    &limits,
+                    "Ingress",
+                    &mut pending_diags,
+                );
             }
             TrafficDirection::Egress => {
-                state.append_egress(&fragment.payload, fragment.ts);
+                state.append_egress(&fragment.payload, safe_ts);
 
                 // Drain complete responses from egress buffer using cursor to avoid repeated memmove shifts
                 let mut cursor = 0;
@@ -411,7 +516,7 @@ impl HttpParser for StreamReassembler {
                     let pending_method = state.pending_requests.first().map(|r| r.method.as_str());
                     let res = parse_http_response_for_request(
                         &state.egress_buffer[cursor..],
-                        fragment.ts,
+                        safe_ts,
                         pending_method,
                         &limits,
                     );
@@ -496,17 +601,18 @@ impl HttpParser for StreamReassembler {
                     state.egress_buffer.drain(..cursor);
                 }
 
-                // Release excess allocated memory after large payloads drain
-                if state.egress_buffer.is_empty()
-                    && state.egress_buffer.capacity() > BUFFER_SHRINK_THRESHOLD
-                {
-                    state.egress_buffer.shrink_to(BUFFER_SHRINK_TARGET);
-                }
+                // Release excess allocated memory and bound stalled incomplete buffers
+                enforce_buffer_bounds(
+                    &mut state.egress_buffer,
+                    &limits,
+                    "Egress",
+                    &mut pending_diags,
+                );
             }
         }
 
         for (kind, msg) in pending_diags {
-            self.record_diagnostic(fragment.ts, &diag_conn_id, fragment.direction, kind, &msg);
+            self.record_diagnostic(safe_ts, &diag_conn_id, fragment.direction, kind, &msg);
         }
 
         finalized_records

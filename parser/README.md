@@ -54,7 +54,8 @@ parser/
 │   ├── error_classification_and_diagnostics_tests.rs # Error classification, redaction & bounded diagnostics (Day 15)
 │   ├── day16_diagnostics_validation_and_recovery_tests.rs # Diagnostics validation, recovery hardening & zero-leak tests (Day 16)
 │   ├── day17_security_hardening_and_adversarial_tests.rs # Smuggling defenses, chunked exploits & stream isolation (Day 17)
-│   └── day18_protocol_compliance_and_compatibility_tests.rs # RFC 7230/7231 targets, obs-fold, HEAD rules & keep-alive (Day 18)
+│   ├── day18_protocol_compliance_and_compatibility_tests.rs # RFC 7230/7231 targets, obs-fold, HEAD rules & keep-alive (Day 18)
+│   └── day19_fuzz_and_resource_exhaustion_tests.rs # Deterministic fuzzing, property invariants & DoS exhaustion bounds (Day 19)
 └── README.md                         # This documentation
 ```
 
@@ -136,6 +137,7 @@ Tests cover:
 * Day 16 Diagnostics validation & recovery hardening: Deterministic unknown error classification, ring buffer eviction, multi-layer credential and query string redaction, and stream state recovery after malformed requests
 * Day 17 Security hardening & adversarial traffic testing: RFC 7230 §3.3.3 request smuggling defenses (CL-TE, TE-CL non-final chunked, TE-TE), chunked exploit vectors, Slowloris protection, multi-stream isolation, and zero-leak guarantees
 * Day 18 HTTP protocol compliance & compatibility hardening: RFC 7230 §5.3 request target normalization (origin-form, absolute-form, authority-form, asterisk-form), RFC 7230 §3.2.4 obsolete line folding (obs-fold) unfolding, RFC 7230 §3.3.3 special response body rules (HEAD zero-body termination, 1xx/204/304, CONNECT tunnel), persistent connection keep-alive semantics (`is_keep_alive()`, `is_close()`), and case-insensitive duplicate header comma-merging
+* Day 19 Advanced fuzz testing & resource exhaustion hardening: Deterministic PRNG fuzzing across requests/responses/chunks/streams, arbitrary fragmentation equivalence properties, chunked empty-trailer pipelining fix, mixed LF/CRLF earliest-boundary ordering, integer overflow & Slowloris chunk line/trailer bounds, connection table exhaustion limits (`max_connections`), non-finite timestamp latency sanitization, deeply nested JSON resilience, and zero-allocation JWT splitting
 
 ---
 
@@ -145,12 +147,13 @@ Measured on host system using `parser/benches/bench_runner.py`:
 
 | Benchmark Scenario | Latency per Op | Throughput | Wire Bandwidth | Stability |
 | :--- | :---: | :---: | :---: | :---: |
-| **Simple GET Requests** | **0.91 µs** | **1,100,812 req/s** | 141.73 MB/s | ✅ Passed |
-| **POST Requests (JSON Body)** | **2.72 µs** | **367,893 req/s** | 74.03 MB/s | ✅ Passed |
-| **Chunked Responses** | **0.59 µs** | **1,686,204 resp/s** | 231.56 MB/s | ✅ Passed |
-| **Pipelined Traffic (4x batch)** | **0.15 µs** | **6,749,916 req/s** | 308.99 MB/s | ✅ Passed |
-| **50 Concurrent Streams** | **0.29 µs** | **3,499,489 tx/s** | Zero cross-talk | ✅ Passed |
-| **Diagnostics & Redaction** | **4.59 µs** | **217,816 ops/s** | Bounded Memory | ✅ Passed |
-| **Adversarial Mixed Traffic** | **0.34 µs** | **2,923,019 ops/s** | Smuggling Defended | ✅ Passed |
-| **RFC Compliance & Obs-Fold** | **1.01 µs** | **989,112 req/s** | 175.45 MB/s | ✅ Passed |
+| **Simple GET Requests** | **0.94 µs** | **1,058,394 req/s** | 136.26 MB/s | ✅ Passed |
+| **POST Requests (JSON Body)** | **2.81 µs** | **355,986 req/s** | 71.63 MB/s | ✅ Passed |
+| **Chunked Responses** | **0.60 µs** | **1,661,439 resp/s** | 228.16 MB/s | ✅ Passed |
+| **Pipelined Traffic (4x batch)** | **0.15 µs** | **6,645,401 req/s** | 304.20 MB/s | ✅ Passed |
+| **50 Concurrent Streams** | **0.29 µs** | **3,468,994 tx/s** | Zero cross-talk | ✅ Passed |
+| **Diagnostics & Redaction** | **4.64 µs** | **215,585 ops/s** | Bounded Memory | ✅ Passed |
+| **Adversarial Mixed Traffic** | **0.34 µs** | **2,920,220 ops/s** | Smuggling Defended | ✅ Passed |
+| **RFC Compliance & Obs-Fold** | **1.00 µs** | **997,781 req/s** | 176.99 MB/s | ✅ Passed |
+| **Connection Bound & Fuzz** | **0.65 µs** | **1,527,632 ops/s** | Bounded Connections | ✅ Passed |
 

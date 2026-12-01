@@ -583,9 +583,13 @@ pub fn redact_sensitive_preview(raw: &str, max_len: usize) -> String {
         return String::new();
     }
 
+    // Bound scanned input to prevent excessive CPU/memory allocation on multi-megabyte adversarial lines
+    let scan_char_limit = max_len.saturating_mul(8).max(512);
+
     // 1. Strip control chars and normalize whitespace to single spaces
     let sanitized: String = raw
         .chars()
+        .take(scan_char_limit)
         .map(|c| if c.is_control() { ' ' } else { c })
         .collect();
 
@@ -633,25 +637,39 @@ pub fn redact_sensitive_preview(raw: &str, max_len: usize) -> String {
         }
     }
 
-    // 3. Check for JWT-like patterns and query strings
-    let mut output_parts = Vec::new();
+    // 3. Check for JWT-like patterns and query strings (bounded to output max_len)
+    let mut joined = String::with_capacity(max_len.min(128) + 16);
+    let mut joined_chars = 0usize;
+    let mut exceeded = false;
+
     for word in sanitized.split_whitespace() {
+        if joined_chars > max_len {
+            exceeded = true;
+            break;
+        }
         let is_jwt_like = (word.contains("eyJ") && word.contains('.'))
             || (word.len() >= 20 && word.matches('.').count() == 2);
-        if is_jwt_like {
-            output_parts.push("[REDACTED_JWT]".to_string());
+        let token_owned: String;
+        let part: &str = if is_jwt_like {
+            "[REDACTED_JWT]"
         } else if let Some(q_idx) = word.find('?') {
             // Strip query string in URL previews to avoid leaking ?token=... or ?api_key=...
             let base = &word[..q_idx];
-            output_parts.push(format!("{}?[REDACTED_QUERY]", base));
+            token_owned = format!("{}?[REDACTED_QUERY]", base);
+            &token_owned
         } else {
-            output_parts.push(word.to_string());
+            word
+        };
+
+        if !joined.is_empty() {
+            joined.push(' ');
+            joined_chars += 1;
         }
+        joined.push_str(part);
+        joined_chars += part.chars().count();
     }
 
-    let joined = output_parts.join(" ");
-    let char_count = joined.chars().count();
-    if char_count > max_len {
+    if exceeded || joined_chars > max_len {
         let truncated: String = joined.chars().take(max_len).collect();
         format!("{}...", truncated)
     } else {

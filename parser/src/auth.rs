@@ -92,12 +92,15 @@ pub fn decode_jwt_payload(token: &str) -> Option<serde_json::Value> {
         return None;
     }
 
-    let parts: Vec<&str> = clean.split('.').collect();
-    if parts.len() < 2 || parts.len() > 3 {
+    let mut parts = clean.split('.');
+    let _header = parts.next()?;
+    let payload_part = parts.next()?;
+    let _sig = parts.next();
+    if parts.next().is_some() {
         return None;
     }
 
-    let payload_str = parts[1].trim();
+    let payload_str = payload_part.trim();
     if payload_str.is_empty() {
         return None;
     }

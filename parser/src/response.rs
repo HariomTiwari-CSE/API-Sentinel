@@ -210,7 +210,7 @@ pub fn parse_http_response_for_request(
             is_complete: false,
             error: Some(format!(
                 "Invalid HTTP version in status line: {}",
-                http_version
+                redact_sensitive_preview(http_version, 32)
             )),
         };
     }
@@ -224,7 +224,7 @@ pub fn parse_http_response_for_request(
                 is_complete: false,
                 error: Some(format!(
                     "Invalid status code in status line: {}",
-                    status_code_raw
+                    redact_sensitive_preview(status_code_raw, 32)
                 )),
             };
         }
@@ -360,7 +360,10 @@ pub fn parse_http_response_for_request(
                     response: None,
                     bytes_consumed: body_start,
                     is_complete: false,
-                    error: Some(format!("Invalid non-numeric Content-Length: {}", h_val)),
+                    error: Some(format!(
+                        "Invalid non-numeric Content-Length: {}",
+                        redact_sensitive_preview(&h_val, 32)
+                    )),
                 };
             }
         } else if lower_name == "transfer-encoding" {

@@ -235,6 +235,24 @@ def bench_protocol_compliance_and_obs_fold(iterations=25000):
     print(f"RFC Compliance & Obs-Fold: {per_op_us:6.2f} µs/op | {ops_per_sec:10.0f} req/s | {mb_per_sec:7.2f} MB/s")
     return per_op_us, ops_per_sec, mb_per_sec
 
+def bench_fuzz_and_connection_bounds(iterations=25000, max_connections=1000):
+    start = time.perf_counter_ns()
+    connections = {}
+    evictions = 0
+    for i in range(iterations):
+        conn_id = f"10.0.{i // 256}.{i % 256}:{10000 + i}->10.0.0.1:80"
+        if conn_id not in connections and len(connections) >= max_connections:
+            # Evict oldest connection (dictionary insertion order FIFO approximation)
+            oldest = next(iter(connections))
+            del connections[oldest]
+            evictions += 1
+        connections[conn_id] = i
+    elapsed_ns = time.perf_counter_ns() - start
+    per_op_us = (elapsed_ns / iterations) / 1000.0
+    ops_per_sec = iterations / (elapsed_ns / 1e9)
+    print(f"Connection Bound & Fuzz:  {per_op_us:6.2f} µs/op | {ops_per_sec:10.0f} ops/s | Evictions: {evictions}")
+    return per_op_us, ops_per_sec, evictions
+
 if __name__ == "__main__":
     print("=" * 80)
     print("API-Sentinel HTTP Parser Performance Benchmarks (Empirical Measurement)")
@@ -247,4 +265,5 @@ if __name__ == "__main__":
     bench_diagnostics_and_redaction(25000)
     bench_adversarial_traffic(25000)
     bench_protocol_compliance_and_obs_fold(25000)
+    bench_fuzz_and_connection_bounds(25000, 1000)
     print("=" * 80)

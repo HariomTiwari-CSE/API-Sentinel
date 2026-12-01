@@ -42,16 +42,24 @@ pub const STANDARD_HTTP_METHODS: &[&str] = &[
     "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS", "TRACE", "CONNECT",
 ];
 
-/// Find the boundary separating HTTP headers from the body.
+/// Find the earliest boundary separating HTTP headers from the body.
 /// Returns (header_end_offset, body_start_offset).
 pub fn find_header_boundary(buf: &[u8]) -> Option<(usize, usize)> {
-    if let Some(pos) = buf.windows(4).position(|window| window == b"\r\n\r\n") {
-        return Some((pos, pos + 4));
+    let crlf_pos = buf.windows(4).position(|window| window == b"\r\n\r\n");
+    let lf_pos = buf.windows(2).position(|window| window == b"\n\n");
+
+    match (crlf_pos, lf_pos) {
+        (Some(p1), Some(p2)) => {
+            if p1 <= p2 {
+                Some((p1, p1 + 4))
+            } else {
+                Some((p2, p2 + 2))
+            }
+        }
+        (Some(p1), None) => Some((p1, p1 + 4)),
+        (None, Some(p2)) => Some((p2, p2 + 2)),
+        (None, None) => None,
     }
-    if let Some(pos) = buf.windows(2).position(|window| window == b"\n\n") {
-        return Some((pos, pos + 2));
-    }
-    None
 }
 
 /// Decode a chunked transfer-encoded payload using default limits.
@@ -75,6 +83,20 @@ pub fn decode_chunked_body_with_limits(
     let mut body_chunks = Vec::new();
 
     while offset < payload.len() {
+        // Bound single chunked message wire overhead against extension/zero-chunk amplification
+        let max_wire = limits
+            .max_body_size
+            .saturating_mul(2)
+            .saturating_add(limits.max_header_size);
+        if offset > max_wire {
+            return (
+                None,
+                0,
+                false,
+                Some("Chunked body wire size exceeds maximum allowed limit".to_string()),
+            );
+        }
+
         let remaining = &payload[offset..];
         let (line_end, delim_len) =
             if let Some(pos) = remaining.windows(2).position(|w| w == b"\r\n") {
@@ -82,10 +104,26 @@ pub fn decode_chunked_body_with_limits(
             } else if let Some(pos) = remaining.iter().position(|&b| b == b'\n') {
                 (pos, 1)
             } else {
+                if remaining.len() > limits.max_line_length {
+                    return (
+                        None,
+                        0,
+                        false,
+                        Some("Chunk size line exceeds maximum allowed length".to_string()),
+                    );
+                }
                 return (None, 0, false, None); // Incomplete chunk header line
             };
 
         let size_slice = &remaining[..line_end];
+        if size_slice.len() > limits.max_line_length {
+            return (
+                None,
+                0,
+                false,
+                Some("Chunk size line exceeds maximum allowed length".to_string()),
+            );
+        }
 
         // Reject bare CR inside line per RFC 7230 §3.5
         if size_slice.contains(&b'\r') {
@@ -208,49 +246,64 @@ pub fn decode_chunked_body_with_limits(
             );
         }
 
-        offset += line_end + delim_len;
+        offset = offset.saturating_add(line_end + delim_len);
 
-        // Final chunk of size 0 marks completion
+        // Final chunk of size 0 marks completion (check empty trailers FIRST before searching ahead)
         if chunk_size == 0 {
             if offset <= payload.len() {
                 let tail = &payload[offset..];
-                if let Some(end_pos) = tail.windows(4).position(|w| w == b"\r\n\r\n") {
-                    return (Some(body_chunks), offset + end_pos + 4, true, None);
-                }
-                if let Some(end_pos) = tail.windows(2).position(|w| w == b"\n\n") {
-                    return (Some(body_chunks), offset + end_pos + 2, true, None);
-                }
                 if tail.starts_with(b"\r\n") {
                     return (Some(body_chunks), offset + 2, true, None);
                 }
                 if tail.starts_with(b"\n") {
                     return (Some(body_chunks), offset + 1, true, None);
                 }
+                if let Some((end_pos, t_delim)) = find_header_boundary(tail) {
+                    if end_pos > limits.max_header_size {
+                        return (
+                            None,
+                            0,
+                            false,
+                            Some("Chunk trailer exceeds maximum allowed header limit".to_string()),
+                        );
+                    }
+                    return (Some(body_chunks), offset + t_delim, true, None);
+                }
+                if tail.len() > limits.max_header_size {
+                    return (
+                        None,
+                        0,
+                        false,
+                        Some("Chunk trailer exceeds maximum allowed header limit".to_string()),
+                    );
+                }
             }
             return (None, 0, false, None); // Incomplete chunk trailer
         }
 
-        // Check if full chunk data is available
-        if payload.len() < offset + chunk_size {
+        // Check if full chunk data is available without arithmetic overflow
+        if payload.len().saturating_sub(offset) < chunk_size {
             return (None, 0, false, None); // Incomplete chunk body
         }
 
-        body_chunks.extend_from_slice(&payload[offset..offset + chunk_size]);
-        offset += chunk_size;
+        let chunk_end = offset + chunk_size;
+        body_chunks.extend_from_slice(&payload[offset..chunk_end]);
+        offset = chunk_end;
 
-        // Skip trailing CRLF/LF after chunk data
-        if payload.len() >= offset + 2 && &payload[offset..offset + 2] == b"\r\n" {
+        // Skip trailing CRLF/LF after chunk data safely via slicing
+        let after_chunk = &payload[offset..];
+        if after_chunk.starts_with(b"\r\n") {
             offset += 2;
-        } else if payload.len() >= offset + 1 && payload[offset] == b'\n' {
+        } else if after_chunk.starts_with(b"\n") {
             offset += 1;
-        } else if payload.len() >= offset + 1 && payload[offset] == b'\r' {
+        } else if after_chunk.starts_with(b"\r") {
             return (
                 None,
                 0,
                 false,
                 Some("Invalid bare CR following chunk body".to_string()),
             );
-        } else if payload.len() < offset + 1 {
+        } else if after_chunk.is_empty() {
             return (None, 0, false, None); // Incomplete chunk terminator
         } else {
             return (
@@ -634,8 +687,7 @@ pub fn parse_http_request_with_limits(
                 .or_else(|| data.iter().position(|&b| b == b'\n').map(|p| (p, 1)))
             {
                 let first_line = String::from_utf8_lossy(&data[..pos]);
-                let parts: Vec<&str> = first_line.split_whitespace().collect();
-                if let Some(method) = parts.first() {
+                if let Some(method) = first_line.split_whitespace().next() {
                     let m_upper = method.to_uppercase();
                     if !STANDARD_HTTP_METHODS.contains(&m_upper.as_str()) {
                         return RequestParseResult {
@@ -758,7 +810,10 @@ pub fn parse_http_request_with_limits(
             request: None,
             bytes_consumed: first_line_consumed,
             is_complete: false,
-            error: Some(format!("Unknown or malformed HTTP method: {}", method)),
+            error: Some(format!(
+                "Unknown or malformed HTTP method: {}",
+                redact_sensitive_preview(&method, 32)
+            )),
         };
     }
 
@@ -776,7 +831,7 @@ pub fn parse_http_request_with_limits(
             is_complete: false,
             error: Some(format!(
                 "Invalid HTTP version in request line: {}",
-                http_version
+                redact_sensitive_preview(&http_version, 32)
             )),
         };
     }
@@ -908,7 +963,10 @@ pub fn parse_http_request_with_limits(
                     request: None,
                     bytes_consumed: body_start,
                     is_complete: false,
-                    error: Some(format!("Invalid non-numeric Content-Length: {}", h_val)),
+                    error: Some(format!(
+                        "Invalid non-numeric Content-Length: {}",
+                        redact_sensitive_preview(&h_val, 32)
+                    )),
                 };
             }
         } else if lower_name == "transfer-encoding" {
