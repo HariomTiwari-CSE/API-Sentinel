@@ -405,7 +405,7 @@ pub fn parse_http_response_for_request(
                     is_complete: false,
                     error: Some(format!(
                         "Transfer-Encoding framing conflict: 'chunked' must be the final encoding (got '{}')",
-                        raw_te_codings.join(", ")
+                        redact_sensitive_preview(&raw_te_codings.join(", "), 48)
                     )),
                 };
             } else {
@@ -415,7 +415,7 @@ pub fn parse_http_response_for_request(
                     is_complete: false,
                     error: Some(format!(
                         "Unsupported Transfer-Encoding '{}'; only 'chunked' is supported",
-                        raw_te_codings.join(", ")
+                        redact_sensitive_preview(&raw_te_codings.join(", "), 48)
                     )),
                 };
             }

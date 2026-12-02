@@ -160,7 +160,9 @@ api-sentinel/
 │   │   ├── day16_diagnostics_validation_and_recovery_tests.rs # Diagnostics validation, recovery hardening & zero-leak tests (Day 16)
 │   │   ├── day17_security_hardening_and_adversarial_tests.rs # Smuggling defenses, chunked exploits & stream isolation (Day 17)
 │   │   ├── day18_protocol_compliance_and_compatibility_tests.rs # RFC 7230/7231 targets, obs-fold, HEAD rules & keep-alive (Day 18)
-│   │   └── day19_fuzz_and_resource_exhaustion_tests.rs # Deterministic fuzzing, property invariants & DoS exhaustion bounds (Day 19)
+│   │   ├── day19_fuzz_and_resource_exhaustion_tests.rs # Deterministic fuzzing, property invariants & DoS exhaustion bounds (Day 19)
+│   │   ├── verify_compliance.py          # Python mirror verification for Day 18 compliance rules
+│   │   └── verify_fuzz_and_exhaustion.py # Python mirror verification for Day 19 fuzzing & overflow bounds
 │   ├── benches/
 │   │   ├── parser_benchmarks.rs          # Reproducible Rust benchmarks (GET, POST JSON, Chunked, Pipelined, 50-conn)
 │   │   └── bench_runner.py               # Empirical benchmark measurement runner
@@ -182,12 +184,23 @@ cd API-Sentinel
 git checkout Prince
 ```
 
-### 2. Run All Tests
+### 2. Run Formatting, Tests & Mirrors
 ```bash
+# Formatting verification (runs cleanly on this host)
+cargo fmt --check --manifest-path parser/Cargo.toml
+
+# Native Rust unit/integration test suite (requires MSVC Build Tools or Linux/GNU linker)
 cargo test --manifest-path parser/Cargo.toml
+
+# Python mirror verification & benchmark scripts
+python parser/tests/verify_compliance.py
+python parser/tests/verify_fuzz_and_exhaustion.py
+python parser/benches/bench_runner.py
 ```
 
-All tests pass cleanly:
+> **Environment Note (Honest Verification Status):** On this Windows host, `cargo check` and `cargo test` are currently blocked by a missing MSVC linker (`link.exe` / Windows SDK libraries), and WSL Ubuntu is not configured. `cargo fmt --check` and all Python verification mirrors (`verify_compliance.py`, `verify_fuzz_and_exhaustion.py`, `bench_runner.py`) pass on this host; full native Rust test execution (208 `#[test]` functions across 15 integration files + inline unit tests) requires CI or a machine with Visual Studio C++ Build Tools / Linux GCC.
+
+Native Rust test suites cover:
 * Request-line parsing (`GET`, `POST`, `PUT`, `DELETE`, etc.)
 * Case-insensitive header lookups
 * Content-Length and chunked transfer decoding
@@ -211,6 +224,7 @@ All tests pass cleanly:
 * Parser security hardening & adversarial traffic testing (RFC 7230 §3.3.3 request smuggling defenses, chunked encoding exploit vectors, signed hex/prefix rejection, slowloris flood bounds, stream isolation, and zero-leak adversarial diagnostics)
 * HTTP protocol compliance & compatibility hardening (RFC 7230 §5.3 request target normalization for absolute/authority/asterisk forms, RFC 7230 §3.2.4 obsolete line folding unfolding, RFC 7230 §3.3.3 HEAD/CONNECT/1xx/204/304 response body rules, keep-alive/close semantics, and case-insensitive duplicate header merging)
 * Advanced fuzz testing & resource exhaustion hardening (deterministic PRNG fuzzing across requests/responses/chunks/streams, fragmentation equivalence properties, chunked empty-trailer & mixed LF/CRLF framing fixes, overflow/Slowloris chunk bounds, `max_connections` flood eviction, non-finite timestamp sanitization, and deeply nested JSON safety)
+* Final integration readiness & release audit (`Record` schema & public API contract verification, end-to-end architecture/security review, diagnostic token redaction hardening, and honest blocker/limitation documentation)
 
 ---
 
@@ -241,6 +255,7 @@ Week 2: Detecting Attacks & Mid Review
 Week 3: Active Defense & Protocol Compliance
 ├── [x] Day 18: HTTP protocol compliance & compatibility hardening (RFC 7230/7231 targets, obs-fold, HEAD rules & keep-alive semantics).
 ├── [x] Day 19: Advanced fuzz testing & resource exhaustion hardening (deterministic fuzzing, framing/overflow fixes, connection flood bounds & recovery).
+├── [x] Day 20: Final parser integration readiness & release audit (Days 1–20 module complete; ready for downstream integration & CI validation).
 ├── Tell the eBPF kernel layer to block hostile IPs instantly.
 └── Add rate limiting and bot detection.
 
