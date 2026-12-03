@@ -126,6 +126,28 @@ Browser mein `http://localhost:5173/` kholo. Upar ka status batayega ki dashboar
 | **Proposed Block** | System request rokne ka suggestion deta hai; is mode mein request waqai nahi rukti. |
 | **Kernel XDP Enforced** | Sahi Linux setup mein kernel packet ko sach mein drop karta hai. |
 
+### Team members ke modules ek saath kaise kaam karte hain
+
+| Team member | Module | Project mein iska kaam |
+| :--- | :--- | :--- |
+| **Prince** | `parser/` | Sensor se aaye packet pieces jodkar HTTP `Record` banata hai. Backend isi record ko security checks ke liye aage bhejta hai. |
+| **Hariom** | `detector/` | Record dekhkar check karta hai ki user kisi aur ka data ya admin-only route toh access nahi kar raha. Risk mile toh finding aur block suggestion banata hai. |
+| **Meet** | `masking/`, `dashboard/`, `testbed/` | Masking private details chhupati hai; dashboard findings dikhata hai; testbed sample API traffic aur security cases practice ke liye deta hai. |
+
+In modules ko `backend/` jodta hai. Seedha flow hai: **sensor/replay → Prince ka parser → backend ke security checks (Hariom ka detector bhi) → Meet ka masking aur dashboard**. `discovery/` aur `ratelimit/` bhi backend ke saath parallel chalte hain.
+
+### Main branch par changes kab bhejne chahiye?
+
+Suggested workflow mein kaam pehle `integration/api-sentinel` par push hota hai. Isse team changes dekh aur test kar sakti hai, jabki `main` stable rehta hai.
+
+1. Apna code `integration/api-sentinel` par push karo.
+2. Relevant checks chalao: offline pipeline, module tests, aur dashboard build. Commands **Section 5B** mein hain.
+3. Team se code aur results review karwao. Adhoore kaam aur unresolved issues pehle clear karo.
+4. `integration/api-sentinel` se `main` ke liye Pull Request (PR) kholo.
+5. Review approve ho aur required checks pass hon, tab PR merge karo. **Merge hone par hi changes `main` mein aayenge.**
+
+Isliye normal feature work ko seedha `main` par push nahi karte: review se bug ya incomplete integration pakadna aasaan hota hai. Agar urgent fix ho, tab bhi team ke agreed review process ko follow karo.
+
 ---
 
 ## 1. Project Kaise Kaam Karta Hai? (Simple Step-by-Step Story)
