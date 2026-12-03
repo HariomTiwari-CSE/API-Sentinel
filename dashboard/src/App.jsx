@@ -333,17 +333,12 @@ export default function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <div className="mac-lights" aria-hidden="true">
-            <span className="mac-dot red" />
-            <span className="mac-dot yellow" />
-            <span className="mac-dot green" />
-          </div>
           <div className="brand-icon">
             <Shield size={20} />
           </div>
           <div>
             <h1>API-Sentinel</h1>
-            <p>Citadel Watch &middot; Runtime BOLA, Shadow API &amp; OWASP Chronicle &nbsp;v{APP_VERSION}</p>
+            <p>Runtime API security dashboard &middot; v{APP_VERSION}</p>
           </div>
         </div>
 
@@ -368,7 +363,7 @@ export default function App() {
         </nav>
 
         <div className="topbar-actions">
-          <span className="status-pill">
+          <span className="status-pill" aria-live="polite">
             <span
               className={`dot ${
                 connectionState === CONNECTION_STATES.CONNECTED
@@ -437,19 +432,19 @@ export default function App() {
               <span className="hero-eyebrow-mark" aria-hidden="true" />
               API SECURITY OPERATIONS
               <span className="hero-eyebrow-divider" aria-hidden="true" />
-              CRAPI FIELD REPORT
+              LIVE API TELEMETRY
             </div>
             <h2 id="dashboard-hero-title" className="hero-title">
-              Your API frontier,
+              Runtime threats,
               <br />
-              <span>under a steady watch.</span>
+              <span>clearly in view.</span>
             </h2>
             <p className="hero-description">
-              One clear view of runtime threats, exposed endpoints, and sensitive data across your services.
+              Monitor risky requests, exposed endpoints, and protected data from one operational view.
             </p>
             <div className="hero-highlights">
-              <span><ShieldCheck size={14} /> Runtime defense</span>
-              <span><EyeOff size={14} /> Privacy-first telemetry</span>
+              <span><ShieldCheck size={14} /> Threat monitoring</span>
+              <span><EyeOff size={14} /> Privacy-safe telemetry</span>
             </div>
           </div>
 
@@ -486,7 +481,7 @@ export default function App() {
             </strong>
             <p className="hero-brief-copy">
               {connectionState === CONNECTION_STATES.CONNECTED
-                ? "Backend signals are streaming into the watchtower."
+                ? "Backend telemetry is streaming into the dashboard."
                 : connectionState === CONNECTION_STATES.DEMO
                   ? "Sample crAPI signals keep the security view ready."
                   : connectionState === CONNECTION_STATES.DISCONNECTED
@@ -505,7 +500,7 @@ export default function App() {
             <div className="kpi-header">
               <span>Active Findings</span>
               <span className="kpi-icon">
-                <ShieldAlert size={15} color="#f43f5e" />
+                <ShieldAlert size={15} color="#a42c37" />
               </span>
             </div>
             <div className="kpi-value">{metrics.totalFindings}</div>
@@ -518,7 +513,7 @@ export default function App() {
             <div className="kpi-header">
               <span>Block Decisions</span>
               <span className="kpi-icon">
-                <ShieldCheck size={15} color="#fb923c" />
+                <ShieldCheck size={15} color="#a9561c" />
               </span>
             </div>
             <div className="kpi-value">
@@ -535,7 +530,7 @@ export default function App() {
             <div className="kpi-header">
               <span>API Attack Surface</span>
               <span className="kpi-icon">
-                <Layers size={15} color="#38bdf8" />
+                <Layers size={15} color="#286b83" />
               </span>
             </div>
             <div className="kpi-value">{metrics.endpoints}</div>
@@ -546,7 +541,7 @@ export default function App() {
             <div className="kpi-header">
               <span>PII Fields Masked</span>
               <span className="kpi-icon">
-                <EyeOff size={15} color="#a78bfa" />
+                <EyeOff size={15} color="#675093" />
               </span>
             </div>
             <div className="kpi-value">{metrics.redactedTotal}</div>
@@ -557,7 +552,7 @@ export default function App() {
             <div className="kpi-header">
               <span>Masking Benchmark (p95)</span>
               <span className="kpi-icon">
-                <Gauge size={15} color="#34d399" />
+                <Gauge size={15} color="#366f45" />
               </span>
             </div>
             <div className="kpi-value">{SEED_LATENCY.masking_overhead_ms.p95} ms</div>
@@ -931,7 +926,7 @@ export default function App() {
                       <tr key={stat}>
                         <td><strong>{stat.toUpperCase()}</strong></td>
                         <td>{SEED_LATENCY.baseline_ms[stat]} ms</td>
-                        <td style={{ color: "#6ee7b7" }}>{SEED_LATENCY.masking_overhead_ms[stat]} ms</td>
+                        <td style={{ color: "#366f45" }}>{SEED_LATENCY.masking_overhead_ms[stat]} ms</td>
                       </tr>
                     ))}
                   </tbody>
@@ -939,7 +934,7 @@ export default function App() {
               </div>
               <div className="card" style={{ marginTop: "1rem", background: "var(--surface-2)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                  <AlertTriangle size={16} color="#34d399" />
+                  <AlertTriangle size={16} color="#366f45" />
                   <strong>Zero Raw PII Stored</strong>
                 </div>
                 <p className="kpi-sub" style={{ margin: "0.35rem 0 0" }}>

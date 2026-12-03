@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" fill="none">
-  <g stroke="#d9b677" stroke-width=".7" opacity=".58">
+  <g stroke="#80643a" stroke-width=".7" opacity=".38">
     <path d="M80 5 155 80 80 155 5 80 80 5Z" />
     <path d="M80 23 137 80 80 137 23 80 80 23Z" />
     <path d="M80 41 119 80 80 119 41 80 80 41Z" />
@@ -9,7 +9,7 @@
     <circle cx="80" cy="80" r="8" />
     <path d="M4 4h22v5H9v17H4zm152 0h-22v5h17v17h5zM4 156h22v-5H9v-17H4zm152 0h-22v-5h17v-17h5z" />
   </g>
-  <g fill="#d9b677" opacity=".58">
+  <g fill="#80643a" opacity=".38">
     <circle cx="80" cy="5" r="1.5" />
     <circle cx="155" cy="80" r="1.5" />
     <circle cx="80" cy="155" r="1.5" />
