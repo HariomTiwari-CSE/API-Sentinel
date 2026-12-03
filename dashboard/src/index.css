@@ -1,9 +1,9 @@
 :root {
   color-scheme: light;
-  --bg: #efe3c3;
-  --surface: rgba(250, 244, 226, 0.9);
-  --surface-strong: rgba(247, 237, 211, 0.98);
-  --surface-2: rgba(227, 211, 176, 0.72);
+  --bg: #e7d4ac;
+  --surface: rgba(245, 235, 209, 0.92);
+  --surface-strong: rgba(239, 224, 190, 0.98);
+  --surface-2: rgba(217, 197, 151, 0.74);
   --border: rgba(103, 75, 39, 0.2);
   --border-strong: rgba(103, 75, 39, 0.36);
   --specular: rgba(255, 252, 239, 0.76);
@@ -1174,14 +1174,14 @@ pre.json-box {
 /* Parchment theme: warm paper, ink typography, and restrained bronze details. */
 body {
   color: var(--text);
-  background-color: #efe3c3;
+  background-color: #e7d4ac;
   background-image:
-    radial-gradient(ellipse at 8% 5%, rgba(141, 98, 43, 0.12), transparent 30%),
-    radial-gradient(ellipse at 92% 42%, rgba(133, 91, 44, 0.08), transparent 34%),
-    radial-gradient(ellipse at 42% 100%, rgba(255, 250, 231, 0.52), transparent 48%),
+    radial-gradient(ellipse at 8% 5%, rgba(125, 82, 35, 0.15), transparent 30%),
+    radial-gradient(ellipse at 92% 42%, rgba(116, 76, 36, 0.11), transparent 34%),
+    radial-gradient(ellipse at 42% 100%, rgba(255, 248, 222, 0.42), transparent 48%),
     repeating-linear-gradient(0deg, rgba(91, 66, 35, 0.022) 0 1px, transparent 1px 5px),
     repeating-linear-gradient(88deg, rgba(255, 255, 255, 0.1) 0 1px, transparent 1px 9px),
-    linear-gradient(115deg, #f1e5c8, #e8d8b3 52%, #f3e8cd);
+    linear-gradient(115deg, #ead9b3, #ddc79b 52%, #ecddb9);
   background-attachment: fixed;
 }
 
@@ -1198,7 +1198,7 @@ body::before {
 }
 
 .topbar {
-  background: rgba(247, 239, 218, 0.92);
+  background: rgba(239, 226, 194, 0.95);
   border-bottom-color: rgba(103, 75, 39, 0.26);
   box-shadow: 0 8px 24px rgba(75, 54, 28, 0.12), inset 0 1px 0 rgba(255, 255, 246, 0.8);
 }
@@ -1341,8 +1341,8 @@ body::before {
 .dashboard-hero {
   border-color: rgba(111, 79, 38, 0.3);
   background:
-    radial-gradient(ellipse 48% 105% at 70% 0%, rgba(180, 139, 72, 0.14), transparent 76%),
-    linear-gradient(112deg, rgba(249, 241, 218, 0.96), rgba(235, 220, 183, 0.92) 58%, rgba(247, 237, 210, 0.97));
+    radial-gradient(ellipse 48% 105% at 70% 0%, rgba(164, 124, 59, 0.16), transparent 76%),
+    linear-gradient(112deg, rgba(243, 230, 196, 0.97), rgba(226, 205, 159, 0.94) 58%, rgba(240, 225, 190, 0.98));
   box-shadow: 0 14px 34px rgba(75, 54, 28, 0.13), inset 0 1px 0 rgba(255, 255, 248, 0.9);
 }
 
@@ -1375,7 +1375,11 @@ body::before {
 }
 
 .hero-title span {
+  color: #536446;
   background: linear-gradient(100deg, #536446, #8a612e 78%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
 }
 
 .hero-description,
@@ -1615,6 +1619,6 @@ pre.json-box {
 
 @media (max-width: 680px) {
   .topbar {
-    background: rgba(247, 239, 218, 0.97);
+    background: rgba(239, 226, 194, 0.98);
   }
 }
