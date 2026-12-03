@@ -43,6 +43,14 @@
 
 API-Sentinel API requests par nazar rakhta hai. Yeh risky activity pehchanta hai, private details hide karta hai, aur findings dashboard par dikhata hai. Yeh aapki API ke login ya access rules ki jagah nahi leta.
 
+### Yeh tool kis kaam aata hai?
+
+- **API developer:** Check karo ki ek user doosre user ka order ya private data toh nahi dekh sakta (BOLA), ya normal user admin-only route toh nahi chala sakta (BFLA).
+- **Security team:** Unknown ya purane API endpoints aur unusual request activity ko jaldi pehchano.
+- **Platform team:** Rate-limit alerts dekho aur safe, masked request details se issue samjho.
+- **Student ya tester:** Sample data aur local crAPI testbed se API security seekho; practice ke liye real service ki zaroorat nahi.
+
+Is tool ka kaam risk dikhana aur investigation mein madad karna hai. Finding milne par API ke access rules ya rate limits ko app mein fix karo. **Proposed Block** khud se request ko rokta nahi.
 ### Ek request project se kaise guzarti hai
 
 1. **Traffic lena:** Linux par sensor eBPF se packets dekhta hai. Windows aur demo mode mein saved sample data use hota hai; live traffic capture nahi hota.
