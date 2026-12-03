@@ -15,6 +15,7 @@
 </p>
 
 <p>
+  <a href="#quick-start-how-to-use-api-sentinel">Quick Start &amp; User Guide</a> &nbsp;•&nbsp;
   <a href="#1-project-kaise-kaam-karta-hai-simple-step-by-step-story">How It Works</a> &nbsp;•&nbsp;
   <a href="#2-modules-quick-reference">Modules</a> &nbsp;•&nbsp;
   <a href="#3-data-flow-diagram">Architecture & Data Flow</a> &nbsp;•&nbsp;
@@ -35,6 +36,65 @@
 
 > **Integration Branch (`integration/api-sentinel`) — Scope & Runtime Notice:**
 > Official **Project 1** modules (`sensor/`, `parser/`, `backend/`, `detector/`, `discovery/`, `ratelimit/`, `masking/`, `dashboard/`, `testbed/`). Windows runs full Python analysis, FastAPI/Flask testbed, and React dashboard in **userspace mock/replay mode** (`enforcement_active=False`); native `sentinel-parser` binary compilation and live kernel eBPF/XDP packet drops require the respective C/Rust linker and Linux kernel toolchain documented below.
+
+---
+
+## Quick Start: How to Use API-Sentinel
+
+API-Sentinel observes API traffic, looks for risky behavior, masks sensitive values, and presents safe findings in a security dashboard. It is an observability and detection pipeline; it does not replace authentication or authorization in the API being protected.
+
+### How one request moves through the project
+
+1. **Capture or replay:** On a supported Linux host, the sensor can read packet events through eBPF. On Windows and in offline demos, saved frames and testbed records are used instead; these do not capture live packets.
+2. **Parse:** The Rust parser reassembles TCP fragments into HTTP records and extracts request metadata.
+3. **Analyze:** The Python backend runs authorization checks (BOLA/BFLA), API inventory discovery, and rate-limit/bot checks.
+4. **Protect data:** `PIIMasker` redacts secrets and personal data before records and findings are stored or displayed.
+5. **Review:** The FastAPI gateway exposes safe REST/WebSocket data to the React dashboard. A proposed block is a recommendation; actual packet drops require the configured Linux XDP path.
+
+### Start the local dashboard on Windows
+
+From the repository root, install the Python dependencies once:
+
+```powershell
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Open two terminals in the repository. In the first, start the dashboard API gateway:
+
+```powershell
+.venv\Scripts\python.exe -m uvicorn masking.server:app --host 127.0.0.1 --port 8000
+```
+
+In the second, start the React dashboard:
+
+```powershell
+cd dashboard
+npm install
+npm run dev
+```
+
+Open `http://localhost:5173/`. The top status pill shows whether the UI is connected to the API gateway or using **Offline Demo (Seed Data)**. A connected gateway can still have no findings until data is submitted.
+
+### Use the dashboard
+
+- **Overview:** Check finding counts, proposed block decisions, API surface, masking totals, and recent safe telemetry.
+- **Live Alerts:** Search and filter findings. Select a row to inspect its masked evidence, mode, source module, and enforcement status.
+- **Endpoint Inventory:** Review documented, shadow, and zombie routes.
+- **OWASP Top 10:** See which categories have findings and read the remediation notes.
+- **PII Masking & SLA:** Edit the sample JSON and run the masking preview. The page uses the API when connected and a local preview when offline.
+- **Simulate Attack:** Create a clearly labeled sample BOLA finding. When connected, the dashboard submits it to `/api/ingest/finding`; otherwise it adds a masked demo finding locally. This button does not send an attack to a real API or block network traffic.
+
+### Choose the right run mode
+
+| Mode | What you can use it for | What it does not mean |
+| :--- | :--- | :--- |
+| **Offline Demo** | Explore the dashboard with static sample findings and inventory. | The sample data is not live traffic. |
+| **Backend/API connected** | Review data already submitted to the FastAPI gateway and receive gateway WebSocket updates. | A connected dashboard alone does not mean the sensor or analysis pipeline is sending live events. |
+| **Offline pipeline demo** | Run `python -m testbed.validate_offline` or `python -m backend.demo` from the repository root to inspect analysis results in the terminal. | These commands do not automatically publish their findings into the dashboard gateway. |
+| **Linux sensor / XDP** | Capture traffic on a properly configured Linux host and use the kernel enforcement components. | Windows replay mode cannot capture packets or perform kernel drops. |
+
+> **Current integration boundary:** This branch provides the analysis pipeline, offline validators, the dashboard gateway, and the dashboard UI. The CLI pipeline demos process fixture data and print their summaries; they are not currently a long-running publisher into the dashboard gateway. The dashboard's built-in simulation exercises the gateway's finding-ingest route. See the run commands below for the separate demo, validation, and Linux sensor paths.
 
 ---
 

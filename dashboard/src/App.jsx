@@ -347,7 +347,7 @@ export default function App() {
           </div>
         </div>
 
-        <nav className="nav-tabs">
+        <nav className="nav-tabs" aria-label="Dashboard sections">
           {[
             { id: "overview", label: "Overview", icon: Activity },
             { id: "alerts", label: "Live Alerts", icon: ShieldAlert },
@@ -358,6 +358,7 @@ export default function App() {
             <button
               key={id}
               className={`tab-btn ${tab === id ? "active" : ""}`}
+              aria-current={tab === id ? "page" : undefined}
               onClick={() => setTab(id)}
             >
               <Icon size={15} />
@@ -429,6 +430,75 @@ export default function App() {
             )}
           </div>
         )}
+
+        <section className="dashboard-hero" aria-labelledby="dashboard-hero-title">
+          <div className="hero-copy">
+            <div className="hero-eyebrow">
+              <span className="hero-eyebrow-mark" aria-hidden="true" />
+              API SECURITY OPERATIONS
+              <span className="hero-eyebrow-divider" aria-hidden="true" />
+              CRAPI FIELD REPORT
+            </div>
+            <h2 id="dashboard-hero-title" className="hero-title">
+              Your API frontier,
+              <br />
+              <span>under a steady watch.</span>
+            </h2>
+            <p className="hero-description">
+              One clear view of runtime threats, exposed endpoints, and sensitive data across your services.
+            </p>
+            <div className="hero-highlights">
+              <span><ShieldCheck size={14} /> Runtime defense</span>
+              <span><EyeOff size={14} /> Privacy-first telemetry</span>
+            </div>
+          </div>
+
+          <div className="hero-seal" aria-hidden="true">
+            <div className="seal-core">
+              <Shield size={34} strokeWidth={1.5} />
+              <span>APIS</span>
+            </div>
+            <span className="seal-caption seal-caption-top">VIGILANTIA</span>
+            <span className="seal-caption seal-caption-bottom">EST. MMXXVI</span>
+          </div>
+
+          <aside className="hero-brief" aria-label="Current telemetry mode">
+            <div className="hero-brief-heading">
+              <span className="hero-brief-label">CURRENT MODE</span>
+              <span className={`badge ${connectionState === CONNECTION_STATES.CONNECTED ? "sev-low" : "owasp-pill"}`}>
+                {connectionState === CONNECTION_STATES.CONNECTED
+                  ? "LIVE"
+                  : connectionState === CONNECTION_STATES.DEMO
+                    ? "DEMO"
+                    : connectionState === CONNECTION_STATES.DISCONNECTED
+                      ? "OFFLINE"
+                      : "SYNCING"}
+              </span>
+            </div>
+            <strong className="hero-brief-title">
+              {connectionState === CONNECTION_STATES.CONNECTED
+                ? "Telemetry online"
+                : connectionState === CONNECTION_STATES.DEMO
+                  ? "Offline demo"
+                  : connectionState === CONNECTION_STATES.DISCONNECTED
+                    ? "Gateway disconnected"
+                    : "Connecting to API"}
+            </strong>
+            <p className="hero-brief-copy">
+              {connectionState === CONNECTION_STATES.CONNECTED
+                ? "Backend signals are streaming into the watchtower."
+                : connectionState === CONNECTION_STATES.DEMO
+                  ? "Sample crAPI signals keep the security view ready."
+                  : connectionState === CONNECTION_STATES.DISCONNECTED
+                    ? "The last received snapshot remains visible while the gateway is unavailable."
+                    : "Waiting for the gateway health check and telemetry."}
+            </p>
+            <div className="hero-brief-stat">
+              <span>Observed endpoints</span>
+              <strong>{metrics.endpoints}</strong>
+            </div>
+          </aside>
+        </section>
 
         <section className="kpi-grid">
           <div className="card kpi-card">
