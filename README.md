@@ -34,7 +34,7 @@
 | **API Posture Discovery** | Normalizes live routes, infers OpenAPI 3.0.3 specs, and diffs traffic against official contracts for `Shadow` & `Zombie` APIs | `API9:2023` |
 | **Rate Limit, Masking & SOC UI** | Throttles bursts/bots with bounded memory, redacts secrets/cards/SSNs before storage, and streams safe alerts to React SOC UI | `API4:2023` · `API6:2023` |
 
-> **Integration Branch (`integration/api-sentinel`) — Scope & Runtime Notice:**
+> **Integration Branch (`integration/api-sentinel`) --Scope & Runtime Notice:**
 > Official **Project 1** modules (`sensor/`, `parser/`, `backend/`, `detector/`, `discovery/`, `ratelimit/`, `masking/`, `dashboard/`, `testbed/`). Windows runs full Python analysis, FastAPI/Flask testbed, and React dashboard in **userspace mock/replay mode** (`enforcement_active=False`); native `sentinel-parser` binary compilation and live kernel eBPF/XDP packet drops require the respective C/Rust linker and Linux kernel toolchain documented below.
 
 ---
@@ -50,7 +50,8 @@ API-Sentinel API requests par nazar rakhta hai. Yeh risky activity pehchanta hai
 - **Platform team:** Rate-limit alerts dekho aur safe, masked request details se issue samjho.
 - **Student ya tester:** Sample data aur local crAPI testbed se API security seekho; practice ke liye real service ki zaroorat nahi.
 
-Is tool ka kaam risk dikhana aur investigation mein madad karna hai. Finding milne par API ke access rules ya rate limits ko app mein fix karo. **Proposed Block** khud se request ko rokta nahi.
+Is tool ka kaam risk dikhana aur investigation mein madad karna hai. Finding milne par API ke access rules ya rate limits ko app mein fix karo. **Proposed Block** khud se request ko rokta nahi hai.
+
 ### Ek request project se kaise guzarti hai
 
 1. **Traffic lena:** Linux par sensor eBPF se packets dekhta hai. Windows aur demo mode mein saved sample data use hota hai; live traffic capture nahi hota.
@@ -152,13 +153,13 @@ Isliye normal feature work ko seedha `main` par push nahi karte: review se bug y
 
 ## 1. Project Kaise Kaam Karta Hai? (Simple Step-by-Step Story)
 
-Socho ek microservice chal raha hai (jaise humara testbed `crAPI` shop app) jisme users orders dekhte hain, coupons lagate hain, aur admin routes hote hain. Normal Firewall (WAF) sirf `<script>` ya `OR 1=1` jaise text patterns pakadta hai — woh yeh nahi samajh sakta ki **"Prince ne apna token use karke Hariom ka Order #1002 kyun maanga?"** ya **"Koi `/api/v1/debug/users` endpoint bina documentation ke production mein chal raha hai"**.
+Socho ek microservice chal raha hai (jaise humara testbed `crAPI` shop app) jisme users orders dekhte hain, coupons lagate hain, aur admin routes hote hain. Normal Firewall (WAF) sirf `<script>` ya `OR 1=1` jaise text patterns pakadta hai --woh yeh nahi samajh sakta ki **"Prince ne apna token use karke Hariom ka Order #1002 kyun maanga?"** ya **"Koi `/api/v1/debug/users` endpoint bina documentation ke production mein chal raha hai"**.
 
 API-Sentinel is problem ko **6 clear stages** mein solve karta hai:
 
 ### Stage 1: Traffic Pakadna (`sensor/`)
 - **Linux Live Server par:** `sensor/ebpf/src/main.rs` Linux kernel ke `TC` (`tc_ingress`, `tc_egress`) hook par chipak jata hai. Jab bhi koi TCP API request aati hai ya response jata hai, kernel packet ka data (`src_ip`, `dst_ip`, ports, TCP sequence, aur payload bytes up to 2048B) ek `2120`-byte `SensorPacketEvent` mein pack karke `EVENTS` Ring Buffer ke through user-space agent (`sensor/agent`) ko bhej deta hai. Agent usse **`RawFragment` JSON** banata hai.
-- **Windows / Offline Test Mode par:** Windows par Linux kernel eBPF nahi chalta, isliye `sensor/replay.py` saved `2120`-byte binary frames read karke bilkul wahi `RawFragment` JSON banata hai (`MOCK/REPLAY` mode — koi live network sniff ya kernel packet drop nahi hota).
+- **Windows / Offline Test Mode par:** Windows par Linux kernel eBPF nahi chalta, isliye `sensor/replay.py` saved `2120`-byte binary frames read karke bilkul wahi `RawFragment` JSON banata hai (`MOCK/REPLAY` mode --koi live network sniff ya kernel packet drop nahi hota).
 
 ### Stage 2: Broken Packets Jodna & HTTP Samajhna (`parser/`)
 Network par ek bada HTTP request ya JSON response kai chhote-chhote TCP packets mein toot kar aata hai.
@@ -166,12 +167,12 @@ Network par ek bada HTTP request ya JSON response kai chhote-chhote TCP packets 
 - Yeh HTTP/1.x request-line, headers, query params, URL form data, chunked/Content-Length bodies decode karta hai, aur har request ko uske FIFO matching response se jodd kar `latency_ms` nikalta hai.
 - `parser/src/auth.rs` `Authorization: Bearer <JWT>` ya API key se bina external dependency ke caller ka **`user`** aur **`role`** nikalta hai.
 - Bridge binary `sentinel-parser` (`parser/src/bin/sentinel_parser.rs`) `stdin` par `RawFragment` JSONL padhta hai aur `stdout` par ek clean, standardized **`Record` JSON** line emit karta hai.
-- *(Agar compiled `sentinel-parser` binary host par nahi hai, toh `backend/` fake records nahi banata — explicit error/blocked state dikhata hai.)*
+- *(Agar compiled `sentinel-parser` binary host par nahi hai, toh `backend/` fake records nahi banata --explicit error/blocked state dikhata hai.)*
 
 ### Stage 3: Parallel Security Analysis (`backend/` → `detector/`, `discovery/`, `ratelimit/`)
 [backend/pipeline.py](backend/pipeline.py) (`ApiSentinelBackend`) har valid `Record` ko **ek saath teen engines** ko bhejta hai (har engine alag `try/except` mein rehta hai taaki ek ke fail hone par baaki na ruken):
 
-1. **`detector/` (Authorization Engine — BOLA `API1` & BFLA `API5`):**
+1. **`detector/` (Authorization Engine --BOLA `API1` & BFLA `API5`):**
    - **BOLA (`OwnershipMap` + `BolaDetector`):** Pehle normal traffic dekhta hai. Jab `hariom` `GET /workshop/api/shop/orders` call karta hai aur response mein order `1002` aata hai, `OwnershipMap` note kar leta hai: `hariom -> orders:1002`. Agar thodi der baad `prince` `/workshop/api/shop/orders/1002` ya lagatar `1003, 1004, 1005` maangta hai, toh BOLA pakda jata hai (`object_issued_to_other_user` ya `id_enumeration`).
    - **BFLA (`BflaDetector`):** Agar `"user"` role wala caller `/identity/api/v2/admin/users` (explicit rule) ya kisi aise route ko hit kare jo sirf `"admin"` callers ne use kiya ho (learned privilege), toh BFLA flag hota hai.
    - **Verdict (`VerdictEngine`):** Severity aur repeat offenses dekh kar `"alert"` ya `"block"` finding banata hai aur optional `BlocklistSink` (`JsonlSink`) mein likhta hai.
@@ -181,11 +182,11 @@ Network par ek bada HTTP request ya JSON response kai chhote-chhote TCP packets 
    - Observed traffic se JSON schemas aur **OpenAPI 3.0.3** contract infer karta hai (`x-authoritative: false`).
    - Official spec ([testbed/openapi.yaml](testbed/openapi.yaml)) se compare karke undocumented routes (e.g. `GET /api/v1/debug/users`) par **`SHADOW_API`** aur lamba time inactive rahe official routes par **`ZOMBIE_API_CANDIDATE`** flag karta hai. Discovery **kabhi `block` verdict nahi deta** (sirf `alert`).
 
-3. **`ratelimit/` (Resource Consumption & Bot Abuse — `API4` & `API6`):**
+3. **`ratelimit/` (Resource Consumption & Bot Abuse --`API4` & `API6`):**
    - Har request par 4 checks chalti hain: **Token Bucket** (burst + refill), **Sliding Window** (IP/user/endpoint limits), **Business-Flow Rules** (jaise `/coupons/validate` brute-force ya `login -> order` loop), aur **Bot Signals** (high burst frequency, rapid endpoint scan, repeated identical calls, high error ratio).
    - Saare tracking tables `BoundedStateTable` use karte hain jo LRU max keys + TTL expiry enforce karta hai taaki flood attacks se memory exhaust na ho.
 
-### Stage 4: Blocking — Proposed Decision vs Real Kernel XDP Enforcement
+### Stage 4: Blocking --Proposed Decision vs Real Kernel XDP Enforcement
 Yeh fark samajhna sabse zaroori hai:
 - **`proposed_decision_only` (Windows / Replay / Userspace):** Jab `detector/` ya `ratelimit/` `action="block"` bolta hai, backend `enforcement_status = "proposed_decision_only"` aur `enforcement_active = False` set karta hai. Matlab system ne block karne ka decision liya hai, par abhi kernel mein koi packet drop nahi hua.
 - **`kernel_enforced` (Linux eBPF Only):** Jab Linux host par `sensor/ebpf` XDP hook attached ho aur `sensor/agent/src/blocklist.rs` IP ko `BLOCKLIST_V4` / `BLOCKLIST_V6` eBPF map mein push kare, tab kernel `XDP_DROP` se packet turant drop karta hai.
@@ -225,7 +226,7 @@ React 18 + Vite UI ([dashboard/src/App.jsx](dashboard/src/App.jsx) & [dashboard/
   API Traffic (testbed crAPI / Microservice)
         │
         ├──[Linux Kernel]──► sensor/ebpf (tc_ingress/egress -> RingBuf) ──► sensor/agent
-        └──[Windows Dev]───► sensor/replay.py (saved 2120B binary frames — MOCK ONLY)
+        └──[Windows Dev]───► sensor/replay.py (saved 2120B binary frames --MOCK ONLY)
                                     │
                                     ▼  RawFragment JSONL
                       parser/ (`sentinel-parser` stdin/stdout CLI)

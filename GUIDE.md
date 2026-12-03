@@ -8,7 +8,7 @@
 
 ## 1. Sabse Pehle: Poora System Ek Example Se Samjhein
 
-Maan lijiye `user_101` (Alice) ne e-commerce API testbed (`testbed/app/server.py`) par login kiya aur ab woh chupke se `user_102` (Bob) ka order `#1002` padhne ki koshish karti hai: `GET /workshop/api/shop/orders/1002`.
+Maan lijiye `user_101` (Prince) ne e-commerce API testbed (`testbed/app/server.py`) par login kiya aur ab woh chupke se `user_102` (Hariom) ka order `#1002` padhne ki koshish karta hai: `GET /workshop/api/shop/orders/1002`.
 
 Yahan step-by-step exact flow dekhein ki API-Sentinel is attack ko kaise pakadta hai:
 
@@ -20,12 +20,12 @@ Yahan step-by-step exact flow dekhein ki API-Sentinel is attack ko kaise pakadta
 2. **HTTP Reconstruction (`parser/`):**
    - Fragment chunks Rust parser (`StreamReassembler` in [parser/src/reassembler.rs](parser/src/reassembler.rs) via [sentinel_parser.rs](parser/src/bin/sentinel_parser.rs)) mein jate hain.
    - Parser HTTP request headers + body jodta hai, JWT token ke `sub`/`role` claims read karta hai (`user="user_101"`, `role="user"`), matching `200 OK` response pair karta hai, `latency_ms` measure karta hai, aur `Record` JSON line emit karta hai:
-     `{"ts": ..., "user": "user_101", "role": "user", "method": "GET", "path": "/workshop/api/shop/orders/1002", "status": 200, "resp_body": {"id": 1002, "email": "bob@crapi.local", "card_number": "5500-..."}, "latency_ms": 1.2, "src_ip": "10.0.0.77"}`
+     `{"ts": ..., "user": "user_101", "role": "user", "method": "GET", "path": "/workshop/api/shop/orders/1002", "status": 200, "resp_body": {"id": 1002, "email": "hariom@crapi.local", "card_number": "5500-..."}, "latency_ms": 1.2, "src_ip": "10.0.0.77"}`
 
 3. **Backend Orchestration (`backend/`):**
    - [backend/pipeline.py](backend/pipeline.py) (`ApiSentinelBackend`) [backend/models.py](backend/models.py) (`validate_record`) se Record verify karta hai aur **teen analysis engines ko parallel bhejta hai**:
-     - **`detector/`:** `OwnershipMap` pehle hi seekh chuka tha ki order `1002` Bob (`user_102`) ko issue hua tha (`GET /workshop/api/shop/orders`). Ab `BolaDetector` dekhta hai `user_101` ne `orders:1002` access kiya (`object_issued_to_other_user`), isliye `Finding(type="BOLA", owasp="API1", severity="critical")` banta hai. `VerdictEngine` `action="block"` mark karta hai.
-     - **`discovery/`:** `DiscoveryEngine` path ko `/workshop/api/shop/orders/{order_id}` banakar observed traffic schema update karta hai aur [testbed/openapi.yaml](testbed/openapi.yaml) se check karta hai. Kyunki ye route documented hai, BOLA par Discovery silence rakhta hai; par agar Alice `/api/v1/debug/users` call kare toh Discovery turant **`SHADOW_API` (`API9`, `action="alert"`)** nikalta hai.
+     - **`detector/`:** `OwnershipMap` pehle hi seekh chuka tha ki order `1002` Hariom (`user_102`) ko issue hua tha (`GET /workshop/api/shop/orders`). Ab `BolaDetector` dekhta hai `user_101` ne `orders:1002` access kiya (`object_issued_to_other_user`), isliye `Finding(type="BOLA", owasp="API1", severity="critical")` banta hai. `VerdictEngine` `action="block"` mark karta hai.
+     - **`discovery/`:** `DiscoveryEngine` path ko `/workshop/api/shop/orders/{order_id}` banakar observed traffic schema update karta hai aur [testbed/openapi.yaml](testbed/openapi.yaml) se check karta hai. Kyunki ye route documented hai, BOLA par Discovery silence rakhta hai; par agar Prince `/api/v1/debug/users` call kare toh Discovery turant **`SHADOW_API` (`API9`, `action="alert"`)** nikalta hai.
      - **`ratelimit/`:** `RateLimitEngine` check karta hai ki kya IP `10.0.0.77` ya `user_101` burst limits ya bot scan rules tod raha hai (using bounded `OrderedDict` LRU+TTL state tables taaki DDoS se RAM full na ho).
 
 4. **Proposed Decision vs. Confirmed Kernel Blocking:**
@@ -34,7 +34,7 @@ Yahan step-by-step exact flow dekhein ki API-Sentinel is attack ko kaise pakadta
    - Sirf Linux host par jab `sensor/agent` XDP hook lagakar `BLOCKLIST_V4`/`BLOCKLIST_V6` eBPF map update karta hai, tab packets `XDP_DROP` hokar `kernel_enforced` bante hain.
 
 5. **PII Redaction & Safe API (`masking/`):**
-   - Finding aur Record aage badhne se pehle `PIIMasker` (`masking/pii.py`) se guzarte hain: `bob@crapi.local` → `b***@crapi.local`, `5500-0000-0000-0004` → `****-****-****-0004`, SSNs/JWTs/Passwords → `[REDACTED_*]`, jabki order ID `1002` (non-Luhn) preserve rehta hai.
+   - Finding aur Record aage badhne se pehle `PIIMasker` (`masking/pii.py`) se guzarte hain: `hariom@crapi.local` → `h***@crapi.local`, `5500-0000-0000-0004` → `****-****-****-0004`, SSNs/JWTs/Passwords → `[REDACTED_*]`, jabki order ID `1002` (non-Luhn) preserve rehta hai.
    - Agar kabhi masker crash ho jaye, tab bhi fail-safe stub `[REDACTED_DUE_TO_MASKING_ERROR]` deta hai — raw secret leak nahi hone deta.
    - `masking/server.py` `/api/records` par kabhi raw `req_body`/`resp_body` nahi bhejta (`bodies_redacted: true` summary hi deta hai).
 
