@@ -333,6 +333,11 @@ export default function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
+          <div className="mac-lights" aria-hidden="true">
+            <span className="mac-dot red" />
+            <span className="mac-dot yellow" />
+            <span className="mac-dot green" />
+          </div>
           <div className="brand-icon">
             <Shield size={20} />
           </div>
@@ -393,7 +398,7 @@ export default function App() {
               Demo Seed
             </button>
           )}
-          <button className="btn btn-primary" onClick={simulateAttack}>
+          <button className="btn btn-primary btn-liquid" onClick={simulateAttack}>
             <Play size={14} />
             Simulate Attack
           </button>
@@ -418,7 +423,7 @@ export default function App() {
                 "Connected to Live Masking API — telemetry store currently has 0 findings. Run backend replay/demo or Simulate Attack to stream alerts."}
             </span>
             {connectionState !== CONNECTION_STATES.CONNECTED && (
-              <button className="btn" onClick={refreshFromBackend}>
+              <button className="btn btn-liquid" onClick={refreshFromBackend}>
                 Retry Live API
               </button>
             )}
@@ -429,7 +434,9 @@ export default function App() {
           <div className="card kpi-card">
             <div className="kpi-header">
               <span>Active Findings</span>
-              <ShieldAlert size={16} color="#f43f5e" />
+              <span className="kpi-icon">
+                <ShieldAlert size={15} color="#f43f5e" />
+              </span>
             </div>
             <div className="kpi-value">{metrics.totalFindings}</div>
             <div className="kpi-sub">
@@ -440,7 +447,9 @@ export default function App() {
           <div className="card kpi-card">
             <div className="kpi-header">
               <span>Block Decisions</span>
-              <ShieldCheck size={16} color="#fb923c" />
+              <span className="kpi-icon">
+                <ShieldCheck size={15} color="#fb923c" />
+              </span>
             </div>
             <div className="kpi-value">
               {metrics.proposedBlocks + metrics.confirmedEnforced}
@@ -455,7 +464,9 @@ export default function App() {
           <div className="card kpi-card">
             <div className="kpi-header">
               <span>API Attack Surface</span>
-              <Layers size={16} color="#38bdf8" />
+              <span className="kpi-icon">
+                <Layers size={15} color="#38bdf8" />
+              </span>
             </div>
             <div className="kpi-value">{metrics.endpoints}</div>
             <div className="kpi-sub">{metrics.shadowOrZombie} Shadow / Zombie endpoints</div>
@@ -464,7 +475,9 @@ export default function App() {
           <div className="card kpi-card">
             <div className="kpi-header">
               <span>PII Fields Masked</span>
-              <EyeOff size={16} color="#a78bfa" />
+              <span className="kpi-icon">
+                <EyeOff size={15} color="#a78bfa" />
+              </span>
             </div>
             <div className="kpi-value">{metrics.redactedTotal}</div>
             <div className="kpi-sub">Emails, JWTs, cards &amp; SSNs stripped</div>
@@ -473,7 +486,9 @@ export default function App() {
           <div className="card kpi-card">
             <div className="kpi-header">
               <span>Masking Benchmark (p95)</span>
-              <Gauge size={16} color="#34d399" />
+              <span className="kpi-icon">
+                <Gauge size={15} color="#34d399" />
+              </span>
             </div>
             <div className="kpi-value">{SEED_LATENCY.masking_overhead_ms.p95} ms</div>
             <div className="kpi-sub">
@@ -484,6 +499,54 @@ export default function App() {
 
         {tab === "overview" && (
           <>
+            <section className="pipeline-strip" aria-label="Pipeline telemetry stages">
+              <div className="stage-chip">
+                <span
+                  className={`dot ${
+                    connectionState === CONNECTION_STATES.CONNECTED ? "live" : "demo"
+                  }`}
+                />
+                <div>
+                  <div className="stage-chip-label">Telemetry Source</div>
+                  <div className="stage-chip-value">
+                    {connectionState === CONNECTION_STATES.CONNECTED
+                      ? backendHealth?.seeded
+                        ? "FastAPI Seed Store"
+                        : "Live Telemetry Stream"
+                      : "Offline crAPI Seed"}
+                  </div>
+                </div>
+              </div>
+              <div className="stage-chip">
+                <span className="dot demo" />
+                <div>
+                  <div className="stage-chip-label">Analysis Engines</div>
+                  <div className="stage-chip-value">Detector · Discovery · RateLimit</div>
+                </div>
+              </div>
+              <div className="stage-chip">
+                <span className="dot live" />
+                <div>
+                  <div className="stage-chip-label">PII Scrubber</div>
+                  <div className="stage-chip-value">
+                    Active ({metrics.redactedTotal} redacted · Bodies Omitted)
+                  </div>
+                </div>
+              </div>
+              <div className="stage-chip">
+                <span
+                  className={`dot ${metrics.confirmedEnforced > 0 ? "live" : "reconnecting"}`}
+                />
+                <div>
+                  <div className="stage-chip-label">Enforcement Layer</div>
+                  <div className="stage-chip-value">
+                    {metrics.confirmedEnforced > 0
+                      ? `Kernel XDP (${metrics.confirmedEnforced})`
+                      : "Userspace Dry-Run (0 Kernel XDP)"}
+                  </div>
+                </div>
+              </div>
+            </section>
             <div className="grid-2">
               <div className="card">
                 <h2 className="section-title">
@@ -768,7 +831,7 @@ export default function App() {
                 onChange={(e) => setMaskInput(e.target.value)}
               />
               <div style={{ margin: "0.75rem 0" }}>
-                <button className="btn btn-primary" onClick={runMaskTest}>
+                <button className="btn btn-primary btn-liquid" onClick={runMaskTest}>
                   <EyeOff size={14} />
                   Run PII Masker
                 </button>

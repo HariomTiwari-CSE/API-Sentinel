@@ -1,10 +1,40 @@
-# API-Sentinel (Project 1) — How It Works & Team Handover Guide
+<div align="center">
 
-**API-Sentinel** ek Runtime eBPF-powered **API Security & Zero-Trust Posture Management Engine** hai.
-Iska main kaam hai microservice application ka code badle bina API traffic ko monitor karna, **OWASP API Security Top 10** attacks (BOLA, BFLA, Shadow/Zombie APIs, aur Rate-Limit/Bot abuse) ko real-time mein detect karna, sensitive user data (PII/secrets) ko redact karna, aur SOC dashboard par dikhana.
+# 🛡️ API-Sentinel
 
-> **Branch:** `integration/api-sentinel`
-> **Scope:** Official **Project 1** only (`sensor/`, `parser/`, `backend/`, `detector/`, `discovery/`, `ratelimit/`, `masking/`, `dashboard/`, `testbed/`).
+### **Runtime eBPF-Powered API Security & Zero-Trust Posture Management Engine**
+
+*Zero-code-change API telemetry, behavioral BOLA/BFLA detection, Shadow & Zombie API discovery, deterministic rate-limiting, PII scrubbing, and real-time SOC visualization.*
+
+<p>
+  <img src="https://img.shields.io/badge/Project-01%20%7C%20API--Sentinel-0ea5e9?style=for-the-badge" alt="Project 1: API-Sentinel" />
+  <img src="https://img.shields.io/badge/Rust-HTTP%20Parser%20%26%20Aya%20eBPF-f97316?style=for-the-badge&logo=rust&logoColor=white" alt="Rust Parser and Aya eBPF" />
+  <img src="https://img.shields.io/badge/Python-Detection%20%C2%B7%20Discovery%20%C2%B7%20Masking-3b82f6?style=for-the-badge&logo=python&logoColor=white" alt="Python Backend and Analysis Engines" />
+  <img src="https://img.shields.io/badge/React%20%2B%20Vite-SOC%20Dashboard-6366f1?style=for-the-badge&logo=react&logoColor=white" alt="React Vite SOC Dashboard" />
+  <img src="https://img.shields.io/badge/OWASP-API%20Top%2010-ef4444?style=for-the-badge" alt="OWASP API Top 10 Coverage" />
+</p>
+
+<p>
+  <a href="#1-project-kaise-kaam-karta-hai-simple-step-by-step-story">How It Works</a> &nbsp;•&nbsp;
+  <a href="#2-modules-quick-reference">Modules</a> &nbsp;•&nbsp;
+  <a href="#3-data-flow-diagram">Architecture & Data Flow</a> &nbsp;•&nbsp;
+  <a href="#4-windows-par-kya-chalta-hai-vs-linuxtoolchain-requirements">Windows vs Linux</a> &nbsp;•&nbsp;
+  <a href="#5-run--test-commands">Run & Test Commands</a>
+</p>
+
+</div>
+
+---
+
+| Pillar | What API-Sentinel Solves | OWASP Coverage |
+| :--- | :--- | :--- |
+| **Kernel Capture & Reassembly** | Intercepts TCP socket traffic (`eBPF` on Linux / binary replay on Windows) and reconstructs HTTP/1.x request-response pairs in Rust | Telemetry Foundation |
+| **Behavioral Authorization** | Learns object ownership dynamically to detect cross-user tampering (`BOLA`) and non-admin privilege abuse (`BFLA`) | `API1:2023` · `API5:2023` |
+| **API Posture Discovery** | Normalizes live routes, infers OpenAPI 3.0.3 specs, and diffs traffic against official contracts for `Shadow` & `Zombie` APIs | `API9:2023` |
+| **Rate Limit, Masking & SOC UI** | Throttles bursts/bots with bounded memory, redacts secrets/cards/SSNs before storage, and streams safe alerts to React SOC UI | `API4:2023` · `API6:2023` |
+
+> **Integration Branch (`integration/api-sentinel`) — Scope & Runtime Notice:**
+> Official **Project 1** modules (`sensor/`, `parser/`, `backend/`, `detector/`, `discovery/`, `ratelimit/`, `masking/`, `dashboard/`, `testbed/`). Windows runs full Python analysis, FastAPI/Flask testbed, and React dashboard in **userspace mock/replay mode** (`enforcement_active=False`); native `sentinel-parser` binary compilation and live kernel eBPF/XDP packet drops require the respective C/Rust linker and Linux kernel toolchain documented below.
 
 ---
 
