@@ -104,6 +104,28 @@ Browser mein `http://localhost:5173/` kholo. Upar ka status batayega ki dashboar
 
 > **Abhi ka setup:** Is branch mein analysis pipeline, offline checks, dashboard gateway aur dashboard UI hain. CLI demos sample files process karke results terminal mein dikhate hain; yeh results apne aap gateway tak nahi bhejte. Dashboard ka **Simulate Attack** button gateway par sample finding bhejne ka demo hai. Alag demo, validation aur Linux sensor commands neeche diye gaye hain.
 
+### Naye team member ke liye pehle steps
+
+1. Upar **Yeh tool kis kaam aata hai?** aur **Ek request project se kaise guzarti hai** padho.
+2. Windows setup follow karke dashboard kholo. **Simulate Attack** chalao aur **Live Alerts** mein sample finding dekho.
+3. Repository ke main folder se `python -m testbed.validate_offline` chalao. Isse pipeline ke alag steps ka result terminal mein milega.
+4. `python -m backend.demo` chala kar sample records par analysis ka summary dekho. Yeh output dashboard mein apne aap nahi aata.
+5. **Modules Quick Reference** table mein apne kaam ka folder dhoondo. Phir us folder ka README aur entry files padho.
+6. Code badalne ke baad us module ke checks chalao. Commands neeche **Section 5B** mein hain.
+
+> Windows par Rust parser binary build na hui ho toh offline validator parsing step ko **SKIPPED/BLOCKED** dikha sakta hai. Iska matlab parser ne fake result nahi banaya; baaki offline checks sample records par chal sakte hain.
+
+### Mushkil words ka seedha matlab
+
+| Word | Seedha matlab |
+| :--- | :--- |
+| **BOLA** | Ek user doosre user ka order ya private data dekhne ki koshish kare. |
+| **BFLA** | Normal user admin ke liye bana kaam karne ki koshish kare. |
+| **Shadow API** | API ka aisa route jo official API list mein nahi hai. |
+| **Zombie API** | Purana route jo band hona chahiye tha, par abhi bhi chal raha hai. |
+| **Proposed Block** | System request rokne ka suggestion deta hai; is mode mein request waqai nahi rukti. |
+| **Kernel XDP Enforced** | Sahi Linux setup mein kernel packet ko sach mein drop karta hai. |
+
 ---
 
 ## 1. Project Kaise Kaam Karta Hai? (Simple Step-by-Step Story)
