@@ -40,7 +40,7 @@
 
 ## 1. Project Kaise Kaam Karta Hai? (Simple Step-by-Step Story)
 
-Socho ek microservice chal raha hai (jaise humara testbed `crAPI` shop app) jisme users orders dekhte hain, coupons lagate hain, aur admin routes hote hain. Normal Firewall (WAF) sirf `<script>` ya `OR 1=1` jaise text patterns pakadta hai — woh yeh nahi samajh sakta ki **"Alice ne apna token use karke Bob ka Order #1002 kyun maanga?"** ya **"Koi `/api/v1/debug/users` endpoint bina documentation ke production mein chal raha hai"**.
+Socho ek microservice chal raha hai (jaise humara testbed `crAPI` shop app) jisme users orders dekhte hain, coupons lagate hain, aur admin routes hote hain. Normal Firewall (WAF) sirf `<script>` ya `OR 1=1` jaise text patterns pakadta hai — woh yeh nahi samajh sakta ki **"Prince ne apna token use karke Hariom ka Order #1002 kyun maanga?"** ya **"Koi `/api/v1/debug/users` endpoint bina documentation ke production mein chal raha hai"**.
 
 API-Sentinel is problem ko **6 clear stages** mein solve karta hai:
 
@@ -60,7 +60,7 @@ Network par ek bada HTTP request ya JSON response kai chhote-chhote TCP packets 
 [backend/pipeline.py](backend/pipeline.py) (`ApiSentinelBackend`) har valid `Record` ko **ek saath teen engines** ko bhejta hai (har engine alag `try/except` mein rehta hai taaki ek ke fail hone par baaki na ruken):
 
 1. **`detector/` (Authorization Engine — BOLA `API1` & BFLA `API5`):**
-   - **BOLA (`OwnershipMap` + `BolaDetector`):** Pehle normal traffic dekhta hai. Jab `bob` `GET /workshop/api/shop/orders` call karta hai aur response mein order `1002` aata hai, `OwnershipMap` note kar leta hai: `bob -> orders:1002`. Agar thodi der baad `alice` `/workshop/api/shop/orders/1002` ya lagatar `1003, 1004, 1005` maangti hai, toh BOLA pakda jata hai (`object_issued_to_other_user` ya `id_enumeration`).
+   - **BOLA (`OwnershipMap` + `BolaDetector`):** Pehle normal traffic dekhta hai. Jab `hariom` `GET /workshop/api/shop/orders` call karta hai aur response mein order `1002` aata hai, `OwnershipMap` note kar leta hai: `hariom -> orders:1002`. Agar thodi der baad `prince` `/workshop/api/shop/orders/1002` ya lagatar `1003, 1004, 1005` maangta hai, toh BOLA pakda jata hai (`object_issued_to_other_user` ya `id_enumeration`).
    - **BFLA (`BflaDetector`):** Agar `"user"` role wala caller `/identity/api/v2/admin/users` (explicit rule) ya kisi aise route ko hit kare jo sirf `"admin"` callers ne use kiya ho (learned privilege), toh BFLA flag hota hai.
    - **Verdict (`VerdictEngine`):** Severity aur repeat offenses dekh kar `"alert"` ya `"block"` finding banata hai aur optional `BlocklistSink` (`JsonlSink`) mein likhta hai.
 
