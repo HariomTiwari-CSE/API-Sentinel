@@ -343,7 +343,7 @@ export default function App() {
           </div>
           <div>
             <h1>API-Sentinel</h1>
-            <p>Runtime BOLA, Shadow API &amp; OWASP Threat Dashboard &nbsp;v{APP_VERSION}</p>
+            <p>Citadel Watch &middot; Runtime BOLA, Shadow API &amp; OWASP Chronicle &nbsp;v{APP_VERSION}</p>
           </div>
         </div>
 
