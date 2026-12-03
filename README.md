@@ -1,146 +1,185 @@
-# API-Sentinel (Project 1) — Handover Guide & System Overview
+# API-Sentinel (Project 1) — How It Works & Team Handover Guide
 
-**API-Sentinel** ek Runtime eBPF-powered API Security aur Zero-Trust Posture Management engine hai. Iska goal bina microservice app code badle runtime API traffic ko monitor karna aur **OWASP API Security Top 10** attacks (jaise BOLA, BFLA, Shadow/Zombie APIs, aur Rate-Limit abuse) ko real-time mein detect karna hai — saath hi dashboard par bhejne se pehle sensitive PII/secrets ko strip karna hai.
+**API-Sentinel** ek Runtime eBPF-powered **API Security & Zero-Trust Posture Management Engine** hai.
+Iska main kaam hai microservice application ka code badle bina API traffic ko monitor karna, **OWASP API Security Top 10** attacks (BOLA, BFLA, Shadow/Zombie APIs, aur Rate-Limit/Bot abuse) ko real-time mein detect karna, sensitive user data (PII/secrets) ko redact karna, aur SOC dashboard par dikhana.
 
-> **Branch:** `integration/api-sentinel`  
-> **Scope:** Official Project 1 ONLY (`sensor/`, `parser/`, `backend/`, `detector/`, `discovery/`, `ratelimit/`, `masking/`, `dashboard/`, `testbed/`).
-
----
-
-## 1. Har Module Ka Kaam Kya Hai?
-
-| Folder | Stack | Simple Explanation |
-| :--- | :--- | :--- |
-| **`sensor/`** | Rust + Aya eBPF (Linux) + Python replay | Traffic intercept karta hai. Linux kernel mein `TC`/`XDP` hooks se packet slices (`SensorPacketEvent`, `2120` bytes) pakadta hai aur `XDP_DROP` blocklist map rakhta hai. Windows par `sensor/replay.py` sirf offline binary replay/mock testing karta hai. |
-| **`parser/`** | Rust (`api-sentinel-parser`) | Raw `RawFragment` byte slices ko TCP stream mein jodkar (`StreamReassembler`) HTTP/1.x request-response pairs (`Record` JSONL) banata hai, `latency_ms` nikalta hai, JWT/API-key se user identity read karta hai, aur `sentinel-parser` JSONL CLI bridge (`parser/src/bin/sentinel_parser.rs`) deta hai. |
-| **`backend/`** | Python (stdlib) | Central orchestrator (`ApiSentinelBackend`). Sensor replay / parser CLI se aane wale `Record`s ko `detector/`, `discovery/`, aur `ratelimit/` mein bhejta hai, aur sabhi outputs ko `masking/` ke through sanitize karta hai. |
-| **`detector/`** | Python (stdlib) | Authorization anomalies pakadta hai: **BOLA (`API1`)** (doosre user ke object IDs access karna / ID enumeration) aur **BFLA (`API5`)** (normal user ka admin/privileged routes call karna). `VerdictEngine` `alert` ya `block` decision banata hai. |
-| **`discovery/`** | Python (stdlib + optional PyYAML) | Live traffic se endpoints normalize karta hai (`/orders/{order_id}`), **OpenAPI 3.0.3** schema infer karta hai, aur [testbed/openapi.yaml](testbed/openapi.yaml) se compare karke **Shadow APIs** aur inactive **Zombie API candidates** (`API9`) nikalta hai. Kabhi blocking verdict nahi deta. |
-| **`ratelimit/`** | Python (stdlib) | Token Bucket, Sliding Window, Business-Flow rules (jaise coupon brute-force burst), aur deterministic Bot signals (`API4` / `API6`) check karta hai bounded LRU/TTL tables ke saath. |
-| **`masking/`** | Python (`PIIMasker` + FastAPI/WS) | Emails, passwords, JWTs, API keys, URL userinfo, query secrets, SSNs, aur Luhn-verified credit cards mask karta hai. [masking/server.py](masking/server.py) dashboard ke liye REST (`/api/findings`, `/api/records`, `/api/inventory`, `/api/stats`, `/health`) aur WebSocket (`/ws/findings`) gateway chalata hai (restricted localhost CORS ke saath). |
-| **`dashboard/`** | React 18 + Vite | 5-tab SOC Threat Dashboard (`Overview`, `Live Alerts`, `Endpoint Inventory`, `OWASP Top 10`, `PII Masking & SLA`). Offline demo seed aur live WebSocket telemetry ko clearly alag label karta hai, aur `Proposed Block (Dry-Run)` vs `Kernel XDP Enforced` dikhata hai. |
-| **`testbed/`** | Python + Flask crAPI + Validation/Perf | Intentionally vulnerable crAPI target (`testbed/app/server.py`), baseline `openapi.yaml`, deterministic security tests (`testbed/tests/test_security_scenarios.py`), single-command offline harness (`testbed/validate_offline.py`), aur informational perf benchmark (`testbed/benchmarks/pipeline_perf.py`). |
+> **Branch:** `integration/api-sentinel`
+> **Scope:** Official **Project 1** only (`sensor/`, `parser/`, `backend/`, `detector/`, `discovery/`, `ratelimit/`, `masking/`, `dashboard/`, `testbed/`).
 
 ---
 
-## 2. Modules Ke Beech Data Flow Kaise Hota Hai
+## 1. Project Kaise Kaam Karta Hai? (Simple Step-by-Step Story)
+
+Socho ek microservice chal raha hai (jaise humara testbed `crAPI` shop app) jisme users orders dekhte hain, coupons lagate hain, aur admin routes hote hain. Normal Firewall (WAF) sirf `<script>` ya `OR 1=1` jaise text patterns pakadta hai — woh yeh nahi samajh sakta ki **"Alice ne apna token use karke Bob ka Order #1002 kyun maanga?"** ya **"Koi `/api/v1/debug/users` endpoint bina documentation ke production mein chal raha hai"**.
+
+API-Sentinel is problem ko **6 clear stages** mein solve karta hai:
+
+### Stage 1: Traffic Pakadna (`sensor/`)
+- **Linux Live Server par:** `sensor/ebpf/src/main.rs` Linux kernel ke `TC` (`tc_ingress`, `tc_egress`) hook par chipak jata hai. Jab bhi koi TCP API request aati hai ya response jata hai, kernel packet ka data (`src_ip`, `dst_ip`, ports, TCP sequence, aur payload bytes up to 2048B) ek `2120`-byte `SensorPacketEvent` mein pack karke `EVENTS` Ring Buffer ke through user-space agent (`sensor/agent`) ko bhej deta hai. Agent usse **`RawFragment` JSON** banata hai.
+- **Windows / Offline Test Mode par:** Windows par Linux kernel eBPF nahi chalta, isliye `sensor/replay.py` saved `2120`-byte binary frames read karke bilkul wahi `RawFragment` JSON banata hai (`MOCK/REPLAY` mode — koi live network sniff ya kernel packet drop nahi hota).
+
+### Stage 2: Broken Packets Jodna & HTTP Samajhna (`parser/`)
+Network par ek bada HTTP request ya JSON response kai chhote-chhote TCP packets mein toot kar aata hai.
+- Rust crate `api-sentinel-parser` (`StreamReassembler` in `parser/src/reassembler.rs`) `RawFragment` chunks ko connection 4-tuple aur direction (`ingress`/`egress`) ke hisaab se jodta hai.
+- Yeh HTTP/1.x request-line, headers, query params, URL form data, chunked/Content-Length bodies decode karta hai, aur har request ko uske FIFO matching response se jodd kar `latency_ms` nikalta hai.
+- `parser/src/auth.rs` `Authorization: Bearer <JWT>` ya API key se bina external dependency ke caller ka **`user`** aur **`role`** nikalta hai.
+- Bridge binary `sentinel-parser` (`parser/src/bin/sentinel_parser.rs`) `stdin` par `RawFragment` JSONL padhta hai aur `stdout` par ek clean, standardized **`Record` JSON** line emit karta hai.
+- *(Agar compiled `sentinel-parser` binary host par nahi hai, toh `backend/` fake records nahi banata — explicit error/blocked state dikhata hai.)*
+
+### Stage 3: Parallel Security Analysis (`backend/` → `detector/`, `discovery/`, `ratelimit/`)
+[backend/pipeline.py](backend/pipeline.py) (`ApiSentinelBackend`) har valid `Record` ko **ek saath teen engines** ko bhejta hai (har engine alag `try/except` mein rehta hai taaki ek ke fail hone par baaki na ruken):
+
+1. **`detector/` (Authorization Engine — BOLA `API1` & BFLA `API5`):**
+   - **BOLA (`OwnershipMap` + `BolaDetector`):** Pehle normal traffic dekhta hai. Jab `bob` `GET /workshop/api/shop/orders` call karta hai aur response mein order `1002` aata hai, `OwnershipMap` note kar leta hai: `bob -> orders:1002`. Agar thodi der baad `alice` `/workshop/api/shop/orders/1002` ya lagatar `1003, 1004, 1005` maangti hai, toh BOLA pakda jata hai (`object_issued_to_other_user` ya `id_enumeration`).
+   - **BFLA (`BflaDetector`):** Agar `"user"` role wala caller `/identity/api/v2/admin/users` (explicit rule) ya kisi aise route ko hit kare jo sirf `"admin"` callers ne use kiya ho (learned privilege), toh BFLA flag hota hai.
+   - **Verdict (`VerdictEngine`):** Severity aur repeat offenses dekh kar `"alert"` ya `"block"` finding banata hai aur optional `BlocklistSink` (`JsonlSink`) mein likhta hai.
+
+2. **`discovery/` (OpenAPI Inference & Shadow/Zombie `API9`):**
+   - Har path ko normalize karta hai (jaise `/workshop/api/shop/orders/1002` → `/workshop/api/shop/orders/{order_id}`, jabki `/v1/`, `/v2/` jaise API versions safe preserve rehte hain).
+   - Observed traffic se JSON schemas aur **OpenAPI 3.0.3** contract infer karta hai (`x-authoritative: false`).
+   - Official spec ([testbed/openapi.yaml](testbed/openapi.yaml)) se compare karke undocumented routes (e.g. `GET /api/v1/debug/users`) par **`SHADOW_API`** aur lamba time inactive rahe official routes par **`ZOMBIE_API_CANDIDATE`** flag karta hai. Discovery **kabhi `block` verdict nahi deta** (sirf `alert`).
+
+3. **`ratelimit/` (Resource Consumption & Bot Abuse — `API4` & `API6`):**
+   - Har request par 4 checks chalti hain: **Token Bucket** (burst + refill), **Sliding Window** (IP/user/endpoint limits), **Business-Flow Rules** (jaise `/coupons/validate` brute-force ya `login -> order` loop), aur **Bot Signals** (high burst frequency, rapid endpoint scan, repeated identical calls, high error ratio).
+   - Saare tracking tables `BoundedStateTable` use karte hain jo LRU max keys + TTL expiry enforce karta hai taaki flood attacks se memory exhaust na ho.
+
+### Stage 4: Blocking — Proposed Decision vs Real Kernel XDP Enforcement
+Yeh fark samajhna sabse zaroori hai:
+- **`proposed_decision_only` (Windows / Replay / Userspace):** Jab `detector/` ya `ratelimit/` `action="block"` bolta hai, backend `enforcement_status = "proposed_decision_only"` aur `enforcement_active = False` set karta hai. Matlab system ne block karne ka decision liya hai, par abhi kernel mein koi packet drop nahi hua.
+- **`kernel_enforced` (Linux eBPF Only):** Jab Linux host par `sensor/ebpf` XDP hook attached ho aur `sensor/agent/src/blocklist.rs` IP ko `BLOCKLIST_V4` / `BLOCKLIST_V6` eBPF map mein push kare, tab kernel `XDP_DROP` se packet turant drop karta hai.
+
+### Stage 5: Privacy & Secret Scrubbing (`masking/`)
+Findings aur records dashboard par jaane se pehle [masking/pii.py](masking/pii.py) (`PIIMasker`) ke through filter hote hain:
+- Emails partial mask (`a***@crapi.local`), JWT tokens (`[REDACTED_JWT]`), Passwords/API keys/Bearer headers (`[REDACTED_SECRET]`), SSNs (`[REDACTED_SSN]`), URL credentials (`user:pass@...`), query secret params (`?token=...`), aur Luhn-verified Credit Cards (`****-****-****-4242`) redact hote hain.
+- **Luhn check ka fayda:** Normal order IDs (jaise `1000000000002`) false-positive bankar redact nahi hote!
+- [masking/server.py](masking/server.py) (`TelemetryStore` + FastAPI/WS) `/api/records` endpoint se kabhi raw `req_body` ya `resp_body` return nahi karta (sirf safe `has_req_body` / `bodies_redacted: true` summary bhejta hai).
+
+### Stage 6: Live Visualization (`dashboard/`)
+React 18 + Vite UI ([dashboard/src/App.jsx](dashboard/src/App.jsx) & [dashboard/src/api/sentinelClient.js](dashboard/src/api/sentinelClient.js)):
+- Backend se `/health`, `/api/findings`, `/api/inventory`, `/api/records`, `/api/stats` load karta hai aur `/ws/findings` WebSocket par real-time updates leta hai (exponential backoff reconnect ke saath).
+- Agar backend band ho toh cleanly **"Offline Demo (Seed Data)"** badge dikhata hai (kabhi offline mock data ko live traffic nahi bolta), aur every alert par **Proposed Block (Dry-Run)** vs **Kernel XDP Enforced** clearly dikhata hai.
+
+---
+
+## 2. Modules Quick Reference
+
+| Folder | Language / Stack | Primary Role | Key Entry File |
+| :--- | :--- | :--- | :--- |
+| **`sensor/`** | Rust + Aya eBPF + Python replay | Kernel packet capture (`TC`), `XDP_DROP` blocklist, Windows binary replay | [sensor/replay.py](sensor/replay.py), [sensor/ebpf/src/main.rs](sensor/ebpf/src/main.rs) |
+| **`parser/`** | Rust (`api-sentinel-parser`) | TCP stream reassembly, HTTP/1.x parsing, JWT auth, latency, JSONL CLI | [parser/src/reassembler.rs](parser/src/reassembler.rs), [parser/src/bin/sentinel_parser.rs](parser/src/bin/sentinel_parser.rs) |
+| **`backend/`** | Python (stdlib) | Central orchestrator connecting sensor, parser CLI, engines, masking | [backend/pipeline.py](backend/pipeline.py), [backend/parser_bridge.py](backend/parser_bridge.py) |
+| **`detector/`** | Python (stdlib) | Ownership tracking, BOLA (`API1`), BFLA (`API5`), verdict escalation | [detector/engine.py](detector/engine.py), [detector/verdict.py](detector/verdict.py) |
+| **`discovery/`** | Python (stdlib + optional PyYAML) | Route normalization, OpenAPI inference, Shadow & Zombie (`API9`) | [discovery/engine.py](discovery/engine.py), [discovery/openapi.py](discovery/openapi.py) |
+| **`ratelimit/`** | Python (stdlib) | Token bucket, sliding window, business-flow, bot heuristics (`API4`/`API6`) | [ratelimit/engine.py](ratelimit/engine.py), [ratelimit/limiters.py](ratelimit/limiters.py) |
+| **`masking/`** | Python (`FastAPI` + `PIIMasker`) | PII/secret scrubbing, CORS-hardened REST & WebSocket telemetry server | [masking/pii.py](masking/pii.py), [masking/server.py](masking/server.py) |
+| **`dashboard/`** | React 18 + Vite | 5-tab SOC dashboard, WebSocket client, evidence drawer, PII sandbox | [dashboard/src/App.jsx](dashboard/src/App.jsx), [dashboard/src/api/sentinelClient.js](dashboard/src/api/sentinelClient.js) |
+| **`testbed/`** | Python + Flask crAPI + Tools | Vulnerable crAPI target, OpenAPI baseline, offline validator & benchmarks | [testbed/validate_offline.py](testbed/validate_offline.py), [testbed/app/server.py](testbed/app/server.py) |
+
+---
+
+## 3. Data Flow Diagram
 
 ```text
-  [1] Traffic Source:
-      • Linux Live: Kernel eBPF TC/XDP probes (sensor/ebpf) -> Ring Buffer -> sensor agent
-      • Windows / Offline: Saved 2120B frames (sensor/replay.py) ya offline JSONL fixture
-            │
-            ▼  RawFragment JSONL (connection_id, ts, direction, payload)
-  [2] Rust HTTP Parser (`parser/` -> `sentinel-parser` stdin/stdout CLI):
-      • TCP reassembly, chunked/Content-Length HTTP decoding, JWT identity, latency_ms
-            │
-            ▼  Normalized Record JSONL (ts, user, role, method, path, status, req/resp_body, src_ip)
-  [3] Python Backend (`backend/pipeline.py` -> ApiSentinelBackend):
-      ├──► detector/   (BOLA API1, BFLA API5 -> alert / proposed block)
-      ├──► discovery/  (OpenAPI diff -> SHADOW_API / ZOMBIE_API_CANDIDATE, alert only)
-      └──► ratelimit/  (Token bucket, sliding window, flow burst, bot API4/API6)
-            │
-            ▼  Unified Findings (source_module, enforcement_status, mode)
-  [4] Privacy & Gateway (`masking/pii.py` + `masking/server.py`):
-      • Emails, cards, SSNs, JWTs, secrets scrub + safe `/api/records` (no raw bodies)
-            │
-            ▼  REST + WebSocket (/ws/findings)
-  [5] React SOC Dashboard (`dashboard/`)
-      *(Note: Kernel XDP blocking sirf Linux par active hoti hai; Windows/replay par sirf `proposed_decision_only` nikalta hai.)*
+  API Traffic (testbed crAPI / Microservice)
+        │
+        ├──[Linux Kernel]──► sensor/ebpf (tc_ingress/egress -> RingBuf) ──► sensor/agent
+        └──[Windows Dev]───► sensor/replay.py (saved 2120B binary frames — MOCK ONLY)
+                                    │
+                                    ▼  RawFragment JSONL
+                      parser/ (`sentinel-parser` stdin/stdout CLI)
+                      • TCP reassembly, HTTP/1.x decode, JWT user/role, latency_ms
+                                    │
+                                    ▼  Normalized Record JSONL
+                      backend/pipeline.py (`ApiSentinelBackend`)
+                        ├──► discovery/  (OpenAPI diff -> SHADOW_API / ZOMBIE_API_CANDIDATE)
+                        ├──► detector/   (OwnershipMap -> BOLA API1, BFLA API5 -> Block/Alert)
+                        └──► ratelimit/  (Bucket/Window/Flow/Bot -> RATE_LIMIT API4/API6)
+                                    │
+                                    ▼  Unified Finding (source_module, enforcement_status, mode)
+                      masking/pii.py + masking/server.py
+                      • Redact secrets & PII; drop raw bodies on /api/records
+                                    │
+                                    ▼  REST + WebSocket (/ws/findings)
+                      dashboard/ (React 18 + Vite SOC UI)
+                                    ▲
+                                    └─► (Linux only) Block IPs -> XDP BLOCKLIST_V4/V6
 ```
 
 ---
 
-## 3. Windows Par Kya Chalta Hai vs Linux/Toolchain Par Kya Depend Karta Hai
+## 4. Windows Par Kya Chalta Hai vs Linux/Toolchain Requirements
 
-### Abhi Windows Par Working (Mock / Replay & Offline Validated)
-- Saare Python modules bina extra install ke stdlib mode par test hote hain: `detector/`, `discovery/`, `ratelimit/`, `backend/`, `sensor/replay.py`, `masking/pii.py`, `masking/server.py` (`TelemetryStore`), aur offline security tests (`testbed/tests/test_security_scenarios.py`).
-- Single-command offline staged validator (`python -m testbed.validate_offline`) — bina parser output fake kiye pure offline crAPI pipeline verify karta hai.
-- Informational throughput & bounded-state eviction benchmark (`python -m testbed.benchmarks.pipeline_perf`).
-- Dashboard client logic unit tests (`npm --prefix dashboard test` Node v24 par bina `node_modules` ke chalte hain).
+### Windows Par Abhi Ready & Verified
+- **All Python Analysis & Orchestration:** `detector/`, `discovery/`, `ratelimit/`, `masking/`, `backend/`, `sensor/replay.py`, aur `testbed/` suites pass hoti hain (optional dependencies `.venv` mein install karke FastAPI aur live Flask crAPI tests bhi pass hote hain).
+- **Single-Command Offline Staged Validation:** `python -m testbed.validate_offline` (6 Python/replay stages `PASS`, missing Rust binary par Stage 2 honestly `BLOCKED/SKIPPED`).
+- **Informational Perf & Bounded-State Benchmark:** `python -m testbed.benchmarks.pipeline_perf`.
+- **Dashboard Web UI & Client Tests:** `npm --prefix dashboard test`, `npm --prefix dashboard run build`, aur `npm --prefix dashboard run dev` + `uvicorn masking.server:app`.
 
-### Abhi Blocked / Environment Dependencies Jo Chahiye
-1. **Rust Parser CLI Binary (`sentinel-parser`) Build Karna:**
-   - Current Windows host par Visual Studio C++ Build Tools (`link.exe`) missing hone se `cargo test` aur `cargo build --bin sentinel-parser` blocked hain (`cargo fmt` App Control `os error 4551` se blocked hai).
-   - Jahan MSVC `link.exe` (Windows) ya GCC (Linux) available ho:
-     ```bash
-     cargo test --manifest-path parser/Cargo.toml
-     cargo build --manifest-path parser/Cargo.toml --bin sentinel-parser --release
-     ```
-2. **Linux Live eBPF Sensor & Real XDP Enforcement (`sensor/`):**
-   - Windows par native Linux kernel eBPF nahi chalta (`sensor/` sirf `MOCK/REPLAY` framing aur `cargo check` pass karta hai).
-   - Real eBPF tracing aur XDP IP blocklist ke liye chahiye: **Linux kernel >= 5.15** (BTF + `RingBuf` + `TC`/`XDP`), Rust `nightly` (`rustup toolchain install nightly --component rust-src`), `bpf-linker`, `clang`/`gcc`, aur root/`CAP_BPF` + `CAP_NET_ADMIN`.
-3. **Optional Python Packages & Dashboard Vite Build:**
-   - Live Flask crAPI app (`testbed/app/server.py`), YAML helper tests, aur FastAPI telemetry server (`masking/server.py`) chalane ke liye install karein:
-     ```bash
-     pip install -r requirements.txt
-     ```
-   - Dashboard Vite dev server aur production bundle ke liye `dashboard/node_modules` install karna hoga (`npm install`).
+### Remaining Environment / Toolchain Dependencies (Unverified on Windows)
+1. **Rust Parser CLI Binary (`sentinel-parser`):** Current Windows host par Visual Studio C++ Build Tools (`link.exe`) missing hone se `cargo test --manifest-path parser/Cargo.toml` aur binary compilation blocked hai (`cargo fmt` App Control `os error 4551` se blocked hai). MSVC `link.exe` (Windows) ya GCC (Linux) par build hota hai.
+2. **Linux Live eBPF Capture & XDP Packet Blocking (`sensor/`):** Windows native Linux eBPF support nahi karta (`sensor/Cargo.toml` `cargo check` pass karta hai aur replay tests chalte hain). Live eBPF tracing & XDP packet drop sirf privileged Linux (`kernel >= 5.15`, BTF, `RingBuf`, Rust `nightly` + `bpf-linker`, `CAP_BPF`/`CAP_NET_ADMIN`) par chalenge.
 
 ---
 
-## 4. Essential Commands (Tests, Replay & Dashboard)
+## 5. Run & Test Commands
 
-### A. Tests & Offline Validation (Windows / Stdlib Ready)
+### A. Quick Windows Demo & Live Dashboard Setup
 ```bash
-# 1. Bytecode compile check
+# 1. Python virtual environment + dependencies setup
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+
+# 2. Terminal 1: Telemetry & Masking Gateway start karein (http://127.0.0.1:8000)
+.venv\Scripts\python.exe -m uvicorn masking.server:app --host 127.0.0.1 --port 8000
+
+# 3. Terminal 2: React Dashboard start karein (http://localhost:5173/)
+cd dashboard
+npm install
+npm run dev
+```
+*(Optional Terminal 3: `.venv\Scripts\python.exe -m testbed.app.server` se port `8888` par vulnerable crAPI Flask target chalayein.)*
+
+### B. Full Test & Offline Validation Commands
+```bash
+# Python bytecode compile check
 python -m compileall -q backend detector discovery ratelimit masking sensor testbed
 
-# 2. Sabhi module unit & scenario suites
+# Unit & integration test suites
 python -m unittest discover -s detector/tests -v
 python -m unittest discover -s discovery/tests -v
 python -m unittest discover -s ratelimit/tests -v
 python -m unittest discover -s sensor/tests -v
-python -m unittest discover -s masking/tests -v
 python -m unittest discover -s backend/tests -v
-python -m unittest discover -s testbed/tests -v
+.venv\Scripts\python.exe -m unittest discover -s masking/tests -v
+.venv\Scripts\python.exe -m unittest discover -s testbed/tests -v
 
-# 3. Single-command offline staged pipeline validation (non-live, non-enforcing)
+# Single-command offline staged pipeline validation & backend demo
 python -m testbed.validate_offline
-
-# 4. Backend replay demo
 python -m backend.demo
 
-# 5. Informational throughput & bounded-state benchmarks
+# Informational throughput, latency & bounded-state eviction benchmark
 python -m testbed.benchmarks.pipeline_perf --records 2000 --cardinality 4000 --state-cap 250
 
-# 6. Parser Python compliance/fuzz verification mirrors & Dashboard JS tests
+# Parser Python verification mirrors & Dashboard JS tests/build
 python parser/tests/verify_compliance.py
 python parser/tests/verify_fuzz_and_exhaustion.py
 npm --prefix dashboard test
+npm --prefix dashboard run build
 ```
 
-### B. Dashboard & Backend Live Server Run Karna (Deps Install Hone Ke Baad)
+### C. Linux Live Sensor + Rust Parser Commands (Linux Host Only)
 ```bash
-# Terminal 1: FastAPI Masking & Telemetry Gateway (port 8000)
-pip install -r requirements.txt
-uvicorn masking.server:app --host 127.0.0.1 --port 8000
-
-# Terminal 2: (Optional) Vulnerable Flask crAPI Target (port 8888)
-python -m testbed.app.server
-
-# Terminal 3: React + Vite Dashboard (port 5173)
-cd dashboard
-npm install
-npm run dev      # Dev server (/api, /health, /ws -> :8000)
-npm run build    # Production bundle build check
-```
-
-### C. Linux Live eBPF Capture & XDP Attach Commands (Privileged Linux Host Only)
-```bash
-cargo +nightly build --manifest-path sensor/ebpf/Cargo.toml --target bpfel-unknown-none -Z build-std=core --release
+cargo test --manifest-path parser/Cargo.toml
 cargo build --manifest-path parser/Cargo.toml --bin sentinel-parser --release
+cargo +nightly build --manifest-path sensor/ebpf/Cargo.toml --target bpfel-unknown-none -Z build-std=core --release
 cargo test --workspace --manifest-path sensor/Cargo.toml
 sudo ./sensor/target/release/api-sentinel-sensor-agent --mode linux-ebpf --iface eth0 --xdp --ebpf-obj sensor/ebpf/target/bpfel-unknown-none/release/api-sentinel-sensor-ebpf
 ```
 
 ---
 
-## 5. Known Limitations & Contributor History Notes
-- **Mock vs Live Integrity:** Windows par `enforcement_active` hamesha `False` rehta hai. Dashboard/Backend par dikhne wale `block` alerts userspace **proposed decisions** hain, confirmed XDP packet drops nahi.
-- **No Fabricated Parser Output:** Jab `sentinel-parser` binary available nahi hoti, `validate_offline.py` aur `backend.demo` parser stage ko explicitly `BLOCKED/SKIPPED` mark karte hain aur Python analyzers ko pre-captured crAPI records par independently check karte hain.
-- **Contributor History (`origin/*`):**
-  - `origin/Prince`: `parser/` Rust HTTP parser (`cargo` crates & test suites).
-  - `origin/Hariom`: `Detector/` authorization logic + original `contribution.md` on branch `origin/Hariom`.
-  - `origin/Meet`: `masking/`, `dashboard/`, `testbed/` + original `contribution.md` & `README.md` on branch `origin/Meet`.
-  - *(Note: Root path `docs/contributions/hariom.md` aur `docs/contributions/meet.md` repo mein present nahi hain; unka original source contributor branches `origin/Hariom:contribution.md` aur `origin/Meet:contribution.md` par intact hai.)*
+## 6. Contributor History Notes
+- `origin/Prince`: Rust HTTP Parser (`parser/`).
+- `origin/Hariom`: Authorization Detector (`Detector/`) + `origin/Hariom:contribution.md`.
+- `origin/Meet`: Privacy Masking (`masking/`), Dashboard (`dashboard/`), Testbed (`testbed/`) + `origin/Meet:contribution.md`.
+- Root path `docs/contributions/hariom.md` aur `docs/contributions/meet.md` repo mein alag se present nahi hain; unke original docs respective remote branches (`origin/Hariom` aur `origin/Meet`) par preserved hain.

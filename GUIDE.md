@@ -1,108 +1,97 @@
-# API-Sentinel — Master Architecture & Integration Handover Guide (Hinglish)
+# API-Sentinel — Master Architecture & Developer Walkthrough (Hinglish)
 
-> **Project 1:** API-Sentinel (Runtime eBPF-Powered API Security & Zero-Trust Posture Management Engine)  
-> **Integration Branch:** `integration/api-sentinel`  
-> **Official Sources:** Axlero Project 1 Specification PDF + verified contributor branches (`origin/Prince`, `origin/Hariom`, `origin/Meet`)  
-> *(Note: Purane Phase-1 audit ke samay ke gaps — jaise broken `Detector/`, missing `discovery/`, `ratelimit/`, `sensor/`, aur `backend/` — is branch par complete aur test kiye ja chuke hain. Neeche abhi ki exact verified status di gayi hai.)*
-
----
-
-## 1. Complete System Architecture (Integrated on `integration/api-sentinel`)
-
-```text
-  API Clients & Microservices (testbed/app/server.py crAPI Flask OR Docker crAPI)
-        │
-        ▼ (Linux Kernel TC/XDP hooks OR Windows Saved Binary Replay)
-┌────────────────────────────────────────────────────────────────────────────┐
-│ SENSOR LAYER (`sensor/`)                                                   │
-│  • Linux eBPF (`sensor/ebpf`): tc_ingress, tc_egress -> EVENTS RingBuf     │
-│  • Linux XDP/TC Enforcement: BLOCKLIST_V4 / BLOCKLIST_V6 (max 10k)         │
-│  • Rust User Agent (`sensor/agent`) + Windows Python Replay (`replay.py`)  │
-└───────────────────────────────────────┬────────────────────────────────────┘
-                                        │ RawFragment JSONL
-                                        ▼
-┌────────────────────────────────────────────────────────────────────────────┐
-│ RUST HTTP PARSER (`parser/`) + CLI BRIDGE (`sentinel-parser`)              │
-│  • StreamReassembler: TCP fragment glueing, chunked/CL, smuggling guards   │
-│  • Auth: Zero-dep JWT/API-key extraction; FIFO latency_ms computation      │
-│  • Bridge (`parser/src/bin/sentinel_parser.rs`): stdin/stdout JSONL        │
-└───────────────────────────────────────┬────────────────────────────────────┘
-                                        │ Normalized Record JSONL
-                                        ▼
-┌────────────────────────────────────────────────────────────────────────────┐
-│ PYTHON BACKEND ORCHESTRATOR (`backend/pipeline.py` -> ApiSentinelBackend)  │
-│        ┌──────────────────────────────┼──────────────────────────────┐     │
-│        ▼                              ▼                              ▼     │
-│  discovery/                     detector/                      ratelimit/  │
-│  • OpenAPI 3.0.3 inference      • BOLA (`API1`) OwnershipMap   • TokenBucket│
-│  • Shadow & Zombie (`API9`)     • BFLA (`API5`) Rules+Learned  • SlidingWin│
-│  • Never emits `block`          • VerdictEngine -> JsonlSink   • Flow & Bot│
-│        │                              │                              │     │
-│        └──────────────────────────────┼──────────────────────────────┘     │
-│                                       ▼ Unified Findings + Error Isolation │
-│  masking/ (`pii.py` + `server.py`)                                         │
-│  • PIIMasker scrubs passwords, JWTs, API keys, SSNs, cards, emails, URLs   │
-│  • TelemetryStore + FastAPI REST (`/api/*`, `/health`) + WS (`/ws/findings`)│
-└───────────────────────────────────────┬────────────────────────────────────┘
-                                        │ Masked Telemetry & Proposed/XDP State
-                                        ▼
-                       React SOC Dashboard (`dashboard/`)
-```
+> **Project 1:** API-Sentinel (Runtime eBPF-Powered API Security & Zero-Trust Posture Management Engine)
+> **Integration Branch:** `integration/api-sentinel`
+> **Audience:** Team members aur reviewers jo samajhna chahte hain ki pura system andar se ek-saath kaise kaam karta hai.
 
 ---
 
-## 2. Har Module Ki Current Verification & Status Summary
+## 1. Sabse Pehle: Poora System Ek Example Se Samjhein
 
-| Module | Implementation Status | Verified Where? | Honest Caveat / Blocker |
+Maan lijiye `user_101` (Alice) ne e-commerce API testbed (`testbed/app/server.py`) par login kiya aur ab woh chupke se `user_102` (Bob) ka order `#1002` padhne ki koshish karti hai: `GET /workshop/api/shop/orders/1002`.
+
+Yahan step-by-step exact flow dekhein ki API-Sentinel is attack ko kaise pakadta hai:
+
+1. **Packet Capture (`sensor/`):**
+   - **Linux par:** Kernel ke Traffic Control (`tc_ingress` / `tc_egress` in `sensor/ebpf/src/main.rs`) hooks socket packet ki copy lete hain (app code change kiye bina) aur `SensorPacketEvent` (`2120` bytes) ko kernel Ring Buffer ke through `sensor/agent` ko bhejte hain. Agent `RawFragment` JSON emit karta hai:
+     `{"connection_id": "10.0.0.77:45110->10.0.0.1:8888", "ts": ..., "direction": "ingress", "payload": "GET /workshop/api/shop/orders/1002 HTTP/1.1\r\nAuthorization: Bearer <JWT>..."}`
+   - **Windows par:** `sensor/replay.py` offline saved `2120`-byte frames decode karke wahi exact `RawFragment` dict banata hai (`MOCK/REPLAY` mode).
+
+2. **HTTP Reconstruction (`parser/`):**
+   - Fragment chunks Rust parser (`StreamReassembler` in [parser/src/reassembler.rs](parser/src/reassembler.rs) via [sentinel_parser.rs](parser/src/bin/sentinel_parser.rs)) mein jate hain.
+   - Parser HTTP request headers + body jodta hai, JWT token ke `sub`/`role` claims read karta hai (`user="user_101"`, `role="user"`), matching `200 OK` response pair karta hai, `latency_ms` measure karta hai, aur `Record` JSON line emit karta hai:
+     `{"ts": ..., "user": "user_101", "role": "user", "method": "GET", "path": "/workshop/api/shop/orders/1002", "status": 200, "resp_body": {"id": 1002, "email": "bob@crapi.local", "card_number": "5500-..."}, "latency_ms": 1.2, "src_ip": "10.0.0.77"}`
+
+3. **Backend Orchestration (`backend/`):**
+   - [backend/pipeline.py](backend/pipeline.py) (`ApiSentinelBackend`) [backend/models.py](backend/models.py) (`validate_record`) se Record verify karta hai aur **teen analysis engines ko parallel bhejta hai**:
+     - **`detector/`:** `OwnershipMap` pehle hi seekh chuka tha ki order `1002` Bob (`user_102`) ko issue hua tha (`GET /workshop/api/shop/orders`). Ab `BolaDetector` dekhta hai `user_101` ne `orders:1002` access kiya (`object_issued_to_other_user`), isliye `Finding(type="BOLA", owasp="API1", severity="critical")` banta hai. `VerdictEngine` `action="block"` mark karta hai.
+     - **`discovery/`:** `DiscoveryEngine` path ko `/workshop/api/shop/orders/{order_id}` banakar observed traffic schema update karta hai aur [testbed/openapi.yaml](testbed/openapi.yaml) se check karta hai. Kyunki ye route documented hai, BOLA par Discovery silence rakhta hai; par agar Alice `/api/v1/debug/users` call kare toh Discovery turant **`SHADOW_API` (`API9`, `action="alert"`)** nikalta hai.
+     - **`ratelimit/`:** `RateLimitEngine` check karta hai ki kya IP `10.0.0.77` ya `user_101` burst limits ya bot scan rules tod raha hai (using bounded `OrderedDict` LRU+TTL state tables taaki DDoS se RAM full na ho).
+
+4. **Proposed Decision vs. Confirmed Kernel Blocking:**
+   - [backend/models.py](backend/models.py) har finding ko tag karta hai (`source_module`, `mode`, `enforcement_status`).
+   - Windows / Replay mode mein `enforcement_active` **hamesha `False`** rehta hai — matlab `action="block"` ek **`proposed_decision_only`** hai (dry-run proposal).
+   - Sirf Linux host par jab `sensor/agent` XDP hook lagakar `BLOCKLIST_V4`/`BLOCKLIST_V6` eBPF map update karta hai, tab packets `XDP_DROP` hokar `kernel_enforced` bante hain.
+
+5. **PII Redaction & Safe API (`masking/`):**
+   - Finding aur Record aage badhne se pehle `PIIMasker` (`masking/pii.py`) se guzarte hain: `bob@crapi.local` → `b***@crapi.local`, `5500-0000-0000-0004` → `****-****-****-0004`, SSNs/JWTs/Passwords → `[REDACTED_*]`, jabki order ID `1002` (non-Luhn) preserve rehta hai.
+   - Agar kabhi masker crash ho jaye, tab bhi fail-safe stub `[REDACTED_DUE_TO_MASKING_ERROR]` deta hai — raw secret leak nahi hone deta.
+   - `masking/server.py` `/api/records` par kabhi raw `req_body`/`resp_body` nahi bhejta (`bodies_redacted: true` summary hi deta hai).
+
+6. **SOC Dashboard (`dashboard/`):**
+   - React + Vite dashboard (`dashboard/src/api/sentinelClient.js` & `App.jsx`) backend REST (`/health`, `/api/findings`, `/api/inventory`, `/api/records`, `/api/stats`) aur WebSocket (`/ws/findings`) se live findings aur inventory dikhata hai, aur offline mode par honest **"Offline Demo (Seed Data)"** badge dikhata hai.
+
+---
+
+## 2. Har Module Ki Deep-Dive Architecture & Verification Status
+
+| Module | File Responsibilities | Verified What Works Now | Honest Caveat / Blocker |
 | :--- | :--- | :--- | :--- |
-| **`parser/`** | Code Complete + `sentinel-parser` CLI bridge added | Python mirrors `verify_compliance.py`, `verify_fuzz_and_exhaustion.py`, IPC mock CLI tests (`backend/tests`) | Windows host par MSVC `link.exe` missing hone se `cargo test` & binary build blocked; Linux ya MSVC tools se compile karein. |
-| **`sensor/`** | Rust eBPF workspace + Windows 2120B binary replay | `cargo check --manifest-path sensor/Cargo.toml`, `sensor/tests` (`3/3` pass) | Windows par live eBPF capture & XDP drop nahi chal sakte; Linux kernel `>= 5.15` + `nightly` + `bpf-linker` + root required. |
-| **`detector/`** | Repaired & complete (`Detector/` -> `detector/`) | `detector/tests` (`7/7` pass), `test_security_scenarios.py` | Replay/Windows mode mein `VerdictEngine` sirf `proposed_decision_only` emit karta hai. |
-| **`discovery/`** | Built from scratch (stdlib + optional PyYAML) | `discovery/tests` (`6/6` pass), `validate_offline.py` | Inferred OpenAPI (`x-authoritative: false`) sirf observed traffic par based hai; discovery kabhi block nahi karta. |
-| **`ratelimit/`** | Built from scratch (stdlib + `BoundedStateTable`) | `ratelimit/tests` (`6/6` pass), `pipeline_perf.py` (4k-client cap=250 + TTL=0 eviction verified) | Heuristic signals (`Record`-based only; no raw TLS fingerprint/ML claim). |
-| **`backend/`** | Built (`ApiSentinelBackend`, `RustParserCliAdapter`) | `backend/tests` (`6/6` pass), `python -m backend.demo` | Missing Rust binary par explicit `ParserUnavailableError` deta hai — fake parser `Record`s kabhi nahi banata. |
-| **`masking/`** | Hardened (`PIIMasker` + `TelemetryStore` + `server.py`) | `masking/tests` (`13` pass, `1` skipped without `fastapi`) | Live HTTP/WebSocket run ke liye `pip install -r requirements.txt` zaroori hai. |
-| **`dashboard/`** | Connected (`sentinelClient.js` + `App.jsx` REST/WS) | `npm --prefix dashboard test` (`8/8` pass via Node test runner) | `npm run build` blocked on current host jab tak `dashboard/` mein `npm install` na chale. |
-| **`testbed/`** | Complete (`validate_offline.py`, `pipeline_perf.py`, scenarios) | `testbed/tests` (`9` pass, `5` skipped without `flask`/`httpx`/`yaml`) | Live crAPI Flask HTTP tests optional dependencies install hone par run hote hain. |
+| **`sensor/`** | `ebpf/src/main.rs` (`tc_ingress`/`tc_egress`, `XDP`), `agent/` (RingBuf + blocklist CLI), `common/src/lib.rs` (`2120B` ABI), `replay.py` | `cargo check --manifest-path sensor/Cargo.toml` (`exit 0`); `sensor/tests` (`3/3` pass on ABI & truncation) | Windows cannot run native eBPF or drop live kernel packets (requires Linux `>= 5.15`, Rust `nightly`, `bpf-linker`, root). |
+| **`parser/`** | `request.rs`, `response.rs`, `auth.rs`, `models.rs`, `reassembler.rs`, `bin/sentinel_parser.rs` (JSONL CLI bridge) | Compliance & 1,500-iter fuzz Python mirrors pass (`exit 0`); CLI IPC tested in `backend/tests` | Windows host par MSVC `link.exe` missing hone se `cargo test` & binary compile blocked (`cargo fmt` App Control `os error 4551`). |
+| **`backend/`** | `config.py`, `models.py` (validation + unified finding), `parser_bridge.py` (`RustParserCliAdapter`), `pipeline.py`, `demo.py` | `backend/tests` (`6/6` pass), `python -m backend.demo` (`exit 0`) | Raises explicit `ParserUnavailableError` if `sentinel-parser` binary missing — never invents parser records. |
+| **`detector/`** | `ownership.py`, `bola.py`, `bfla.py`, `normalize.py`, `verdict.py`, `engine.py`, `simulate.py` | `detector/tests` (`7/7` pass), crAPI scenarios verified | Replay verdicts remain `proposed_decision_only`. |
+| **`discovery/`** | `normalize.py` (`{order_id}` safe versioning), `openapi.py` (3.0.3 schema inference + stdlib YAML), `redact.py`, `engine.py` | `discovery/tests` (`6/6` pass), Shadow & Zombie candidate checks | Inferred schema is `x-authoritative: false`; complex YAML anchors need `PyYAML`; discovery never emits `block`. |
+| **`ratelimit/`** | `limiters.py` (`BoundedStateTable`, TokenBucket, SlidingWindow, BusinessFlow), `bot.py`, `engine.py`, `models.py` | `ratelimit/tests` (`6/6` pass), `pipeline_perf.py` proves cap `<= 250` & TTL prune `0` | Heuristic detection based strictly on `Record` fields. |
+| **`masking/`** | `pii.py` (`PIIMasker`), `server.py` (`TelemetryStore`, restricted CORS, paginated API, safe `/api/records`, WS) | `masking/tests` (**14/14 pass** in `.venv` with `fastapi` installed; 13 pass + 1 skip on stdlib-only Python) | Live REST/WS gateway requires `.venv` / `requirements.txt`. |
+| **`dashboard/`** | `src/api/sentinelClient.js` (REST/WS + backoff + dedup), `src/App.jsx`, `vite.config.js` (`127.0.0.1:8000` proxy), `tests/sentinelClient.test.mjs` | `npm --prefix dashboard test` (`8/8` pass); `npm --prefix dashboard run build` (`dist/` in `1.18s`); live Vite + Uvicorn daemons started | Automated Chrome DevTools browser verification failed to attach (`DevToolsActivePort` missing when Chrome remote debugging disabled); open `http://localhost:5173/` manually to inspect UI. |
+| **`testbed/`** | `app/server.py` (Flask crAPI), `openapi.yaml`, `attacks/`, `validate_offline.py`, `benchmarks/pipeline_perf.py`, `latency_audit.py` | `testbed/tests` (**14/14 pass** in `.venv`; 9 pass + 5 skip on stdlib); `validate_offline` passes 6 Python stages | Stage 2 (`parsing`) marks `BLOCKED/SKIPPED` when compiled Rust binary is unavailable; benchmarks are informational local Python replay numbers only. |
 
 ---
 
-## 3. Data Contracts (Zero-Drift Compatibility Across Rust & Python)
+## 3. Inter-Module Contracts (Zero-Drift Schema Summary)
 
-1. **`sensor/` → `parser/` (`RawFragment`):**
-   - `connection_id` (`"10.0.0.5:45000->10.0.0.1:8080"`), `ts` (`float`), `direction` (`"ingress"` | `"egress"`), `payload` (`UTF-8 string` or byte array).
-   - Binary RingBuf struct `SensorPacketEvent` (`sensor/common/src/lib.rs` & `sensor/replay.py`): exact `2120` bytes (`MAX_PAYLOAD_BYTES = 2048`, `truncated` flag when larger).
-2. **`parser/` → `backend/` (`Record`):**
-   - `ts`, `user`, `role`, `method`, `path`, `status`, `req_body`, `resp_body`, `latency_ms`, `src_ip`.
-   - `user == "anonymous"` when unauthenticated; `method == "UNKNOWN"` (`is_orphan`) signals safely ignored downstream.
-3. **`backend/` → `masking/` & `dashboard/` (Unified `Finding` & Safe Record Summary):**
-   - Finding fields: `source_module`, `type`, `owasp`, `user`, `src_ip`, `endpoint`, `severity`, `action`, `enforcement_status` (`"proposed_decision_only"` | `"alert_only"` | `"kernel_enforced"`), `mode`, `reason`, `ts`, `evidence`, `pii_masked`, `redacted_fields`.
-   - `/api/records` sirf safe summaries (`has_req_body`, `has_resp_body`, `bodies_redacted: true`) bhejta hai — raw `req_body`/`resp_body` HTTP/WS se kabhi expose nahi hote.
+1. **`sensor/` → `parser/` (`RawFragment` JSON):**
+   `connection_id`, `ts`, `direction` (`"ingress"` | `"egress"`), `payload` (`string` or byte array).
+2. **`parser/` → `backend/` (`Record` JSON):**
+   `ts`, `user`, `role`, `method`, `path`, `status`, `req_body`, `resp_body`, `latency_ms`, `src_ip`.
+3. **`backend/` → `masking/` & `dashboard/` (`Finding` JSON):**
+   `source_module`, `type`, `owasp`, `user`, `src_ip`, `endpoint`, `severity`, `action`, `enforcement_status` (`"proposed_decision_only"` | `"alert_only"` | `"kernel_enforced"`), `mode`, `reason`, `ts`, `evidence`, `pii_masked`, `redacted_fields`.
 
 ---
 
-## 4. Quick Handover Runbooks
+## 4. Team Runbooks (Windows & Linux)
 
-### Windows Local Replay & Validation (Current Host)
+### A. Windows Offline Validation & Security Scenarios
 ```bash
 python -m testbed.validate_offline
 python -m backend.demo
 python -m testbed.benchmarks.pipeline_perf --records 2000 --cardinality 4000 --state-cap 250
-python -m unittest discover -s testbed/tests -v
-npm --prefix dashboard test
 ```
 
-### Full Stack Local Setup (After Installing Dependencies)
+### B. Dashboard + Backend Live Server (Local `.venv`)
 ```bash
-pip install -r requirements.txt
-uvicorn masking.server:app --host 127.0.0.1 --port 8000
-python -m testbed.app.server
+python -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m uvicorn masking.server:app --host 127.0.0.1 --port 8000
+
+# Doosre terminal mein:
 cd dashboard
 npm install
-npm run dev
+npm run dev    # Opens http://localhost:5173/
 ```
 
-### Linux Live Sensor + Rust Parser Build
+### C. Linux Live Sensor + Rust Parser Compilation
 ```bash
 cargo test --manifest-path parser/Cargo.toml
 cargo build --manifest-path parser/Cargo.toml --bin sentinel-parser --release
@@ -113,8 +102,7 @@ sudo ./sensor/target/release/api-sentinel-sensor-agent --mode linux-ebpf --iface
 
 ---
 
-## 5. Git & Branch Preservation Rules
-- Integration work strictly branch **`integration/api-sentinel`** par hai.
-- Original branches (`main`, `Prince`, `Hariom`, `Meet`, `Agam`, `pranav`) untampered hain; full ref bundle scratch backup directory mein preserved hai.
-- Original contributor histories `origin/Hariom:contribution.md` aur `origin/Meet:contribution.md` par untouched hain (root `docs/contributions/` folder repo mein nahi tha aur invent nahi kiya gaya hai).
-- Root `main` placeholder aur untracked `GUIDE.md` / git-ignored `AGENT_PROJECT_INSTRUCTIONS.md` & `powershell.bat` preserved hain.
+## 5. Git & Repository Rules Followed
+- Integration changes sirf **`integration/api-sentinel`** branch par hain; original branches (`main`, `Prince`, `Hariom`, `Meet`, `Agam`, `pranav`) untouched hain.
+- `.venv/`, `dashboard/node_modules/`, `dashboard/dist/`, `__pycache__/`, `**/target/`, `Cargo.lock`, `AGENT_PROJECT_INSTRUCTIONS.md`, `powershell.bat` `.gitignore` mein safely excluded hain.
+- Contributor histories `origin/Hariom:contribution.md` aur `origin/Meet:contribution.md` par untouched preserved hain (`docs/contributions/` root par exist nahi karta).
