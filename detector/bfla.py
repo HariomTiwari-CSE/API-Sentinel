@@ -8,7 +8,7 @@ Two sources of truth:
 from __future__ import annotations
 
 import re
-from collections import Counter, defaultdict
+from collections import Counter, OrderedDict
 from dataclasses import dataclass, field
 
 from .models import Finding, Record
@@ -37,12 +37,13 @@ class BflaConfig:
     privileged_roles: frozenset = frozenset({"admin"})
     learn_privileged: bool = True
     min_samples: int = 3
+    max_tracked_endpoints: int = 10_000
 
 
 class BflaDetector:
     def __init__(self, config: BflaConfig | None = None):
         self.config = config or BflaConfig()
-        self._roles_seen: dict[tuple[str, str], Counter] = defaultdict(Counter)
+        self._roles_seen: OrderedDict[tuple[str, str], Counter] = OrderedDict()
 
     def learn_only(self, rec: Record) -> None:
         if rec.is_orphan:
@@ -51,7 +52,17 @@ class BflaDetector:
         role = (rec.role or "user").strip() or "user"
         if rec.ok:
             info = parse_path(rec.path)
-            self._roles_seen[(method, info.template)][role] += 1
+            key = (method, info.template)
+            roles = self._roles_seen.get(key)
+            if roles is None:
+                max_endpoints = max(1, self.config.max_tracked_endpoints)
+                if len(self._roles_seen) >= max_endpoints:
+                    self._roles_seen.popitem(last=False)
+                roles = Counter()
+                self._roles_seen[key] = roles
+            else:
+                self._roles_seen.move_to_end(key)
+            roles[role] += 1
 
     def inspect(self, rec: Record) -> list[Finding]:
         if rec.is_orphan:

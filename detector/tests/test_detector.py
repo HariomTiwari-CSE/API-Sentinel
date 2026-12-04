@@ -66,6 +66,32 @@ class TestOwnershipAndBola(unittest.TestCase):
         self.assertFalse(omap.is_authorized("alice", "orders", "99"))
         self.assertEqual(omap.learn_response("anonymous", "orders", {"id": 555}), 0)
 
+    def test_ownership_associations_are_lru_bounded(self) -> None:
+        omap = OwnershipMap(max_entries=2)
+        self.assertTrue(omap.learn("alice", "orders", 1))
+        self.assertTrue(omap.learn("bob", "orders", 2))
+        self.assertTrue(omap.is_authorized("alice", "orders", 1))  # refresh LRU position
+        self.assertTrue(omap.learn("carol", "orders", 3))
+
+        self.assertTrue(omap.is_authorized("alice", "orders", 1))
+        self.assertFalse(omap.is_authorized("bob", "orders", 2))
+        self.assertEqual(omap.owners("orders", 2), set())
+        self.assertEqual(len(omap._association_lru), 2)
+
+    def test_bola_attempt_actor_map_has_a_key_cap(self) -> None:
+        detector = BolaDetector(config=BolaConfig(max_tracked_attempt_keys=2))
+        for idx in range(3):
+            detector.inspect(
+                Record(
+                    ts=100.0 + idx,
+                    user=f"user-{idx}",
+                    method="GET",
+                    path=f"/api/orders/{idx + 1}",
+                    status=200,
+                )
+            )
+        self.assertLessEqual(len(detector._attempts), 2)
+
     def test_cross_user_bola_flagged_critical_and_blocked(self) -> None:
         sink = InMemorySink()
         engine = DetectorEngine(sink=sink)
@@ -145,6 +171,52 @@ class TestOwnershipAndBola(unittest.TestCase):
 
 
 class TestBflaAndVerdict(unittest.TestCase):
+    def test_bfla_learned_endpoint_map_has_a_cap(self) -> None:
+        detector = BflaDetector(BflaConfig(max_tracked_endpoints=2))
+        for idx in range(3):
+            detector.learn_only(
+                Record(
+                    ts=10.0 + idx,
+                    user="admin-user",
+                    role="admin",
+                    method="GET",
+                    path=f"/admin/area-{idx}",
+                    status=200,
+                )
+            )
+        self.assertLessEqual(len(detector._roles_seen), 2)
+
+    def test_verdict_history_is_bounded_and_ignores_stale_out_of_order_events(self) -> None:
+        engine = VerdictEngine(
+            config=VerdictConfig(
+                block_on_severities=frozenset(),
+                escalate_min_severity="high",
+                escalate_threshold=2,
+                window_s=10.0,
+                max_tracked_keys=2,
+            )
+        )
+
+        def finding(ts: float, src_ip: str = "10.0.0.1") -> Finding:
+            return Finding(
+                type="BOLA",
+                owasp="API1",
+                user="attacker",
+                src_ip=src_ip,
+                endpoint="GET /orders/{id}",
+                severity="high",
+                action="alert",
+                ts=ts,
+            )
+
+        self.assertEqual(engine.decide(finding(100.0)).action, "alert")
+        self.assertEqual(engine.decide(finding(111.0)).action, "alert")
+        self.assertEqual(engine.decide(finding(99.0)).action, "alert")
+        self.assertEqual(engine.decide(finding(112.0)).action, "block")
+        for idx in range(3):
+            engine.decide(finding(200.0 + idx, f"10.0.0.{idx + 2}"))
+        self.assertLessEqual(len(engine._history), 2)
+
     def test_bfla_explicit_crapi_and_learned_privilege(self) -> None:
         sink = InMemorySink()
         engine = DetectorEngine(sink=sink, config=EngineConfig(bfla=BflaConfig(min_samples=3)))

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from collections import Counter
+from collections import Counter, OrderedDict
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -57,12 +57,14 @@ class DiscoveryEngine:
         baseline: str | Path | Mapping[str, Any] | None = None,
     ) -> None:
         self.config = config or DiscoveryConfig()
-        self._endpoints: dict[tuple[str, str], EndpointStats] = {}
+        self._endpoints: OrderedDict[tuple[str, str], EndpointStats] = OrderedDict()
         self._baseline: dict[tuple[str, str], BaselineEndpoint] = {}
-        self._findings: dict[tuple[str, str, str], DiscoveryFinding] = {}
+        self._findings: OrderedDict[tuple[str, str, str], DiscoveryFinding] = OrderedDict()
         self.observation_start_ts: float | None = None
         self.observation_end_ts: float | None = None
         self.malformed_records_count: int = 0
+        self.dropped_endpoint_count: int = 0
+        self.dropped_finding_count: int = 0
 
         initial_baseline = baseline if baseline is not None else self.config.baseline_path
         if initial_baseline is not None:
@@ -91,6 +93,9 @@ class DiscoveryEngine:
         key = (rec.method, route.canonical_key)
         stats = self._endpoints.get(key)
         if stats is None:
+            if len(self._endpoints) >= max(1, self.config.max_observed_endpoints):
+                self.dropped_endpoint_count += 1
+                return rec
             stats = EndpointStats(
                 method=rec.method,
                 template=route.template,
@@ -99,6 +104,8 @@ class DiscoveryEngine:
                 last_seen=rec.ts,
             )
             self._endpoints[key] = stats
+        else:
+            self._endpoints.move_to_end(key)
 
         stats.request_count += 1
         if rec.ts > 0.0:
@@ -210,8 +217,21 @@ class DiscoveryEngine:
                 "status_codes": sorted(stats.status_codes.keys()),
             },
         )
-        self._findings[fkey] = finding
+        self._store_finding(fkey, finding)
         return finding
+
+    def _store_finding(
+        self, key: tuple[str, str, str], finding: DiscoveryFinding
+    ) -> None:
+        if key in self._findings:
+            self._findings[key] = finding
+            self._findings.move_to_end(key)
+            return
+        limit = max(1, self.config.max_retained_findings)
+        if len(self._findings) >= limit:
+            self._findings.popitem(last=False)
+            self.dropped_finding_count += 1
+        self._findings[key] = finding
 
     def process(self, record: Any) -> list[DiscoveryFinding]:
         """Observe one record and return any newly triggered Shadow API finding."""
@@ -323,7 +343,7 @@ class DiscoveryEngine:
                                     "observation_window_s": round(window_s, 2),
                                 },
                             )
-                            self._findings[fkey] = z_finding
+                            self._store_finding(fkey, z_finding)
                             newly_emitted.append(z_finding)
 
         return {

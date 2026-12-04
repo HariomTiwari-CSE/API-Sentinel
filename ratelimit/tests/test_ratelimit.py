@@ -269,6 +269,52 @@ class TestSafetyMemoryAndDeduplication(unittest.TestCase):
             for field_name in ("type", "owasp", "user", "src_ip", "endpoint", "severity", "action", "reason", "ts", "evidence"):
                 self.assertIn(field_name, payload)
 
+    def test_retained_findings_have_a_configurable_cap(self) -> None:
+        config = _minimal_config(
+            sliding_windows=(
+                SlidingWindowConfig(name="one_over", scope="ip", limit=1, window_s=10.0),
+            ),
+            max_retained_findings=2,
+        )
+        engine = RateLimitEngine(config)
+
+        for idx in range(3):
+            ip = f"192.0.2.{idx + 1}"
+            engine.process({"ts": 1.0, "src_ip": ip, "method": "GET", "path": "/x"})
+            emitted = engine.process({"ts": 2.0, "src_ip": ip, "method": "GET", "path": "/x"})
+
+        self.assertEqual(len(emitted), 1)
+        self.assertEqual(len(engine.get_findings()), 2)
+
+    def test_window_and_bot_event_buffers_stay_bounded(self) -> None:
+        config = _minimal_config(
+            sliding_windows=(
+                SlidingWindowConfig(name="tiny_window", scope="ip", limit=2, window_s=10.0),
+            ),
+            bot=BotDetectionConfig(enabled=True, burst_threshold=2),
+            max_events_per_key=3,
+        )
+        engine = RateLimitEngine(config)
+        emitted = []
+        for idx in range(20):
+            emitted.extend(
+                engine.process(
+                    {
+                        "ts": 1.0 + (idx / 100.0),
+                        "src_ip": "192.0.2.7",
+                        "method": "GET",
+                        "path": "/x",
+                        "status": 200,
+                    }
+                )
+            )
+
+        window_states = list(engine.sliding_window._state._items.values())
+        bot_states = list(engine.bot_detector._state._items.values())
+        self.assertTrue(emitted)
+        self.assertLessEqual(max(len(state.timestamps) for state in window_states), 3)
+        self.assertLessEqual(len(bot_states[0].events), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -78,10 +78,18 @@ pub fn run_linux_ebpf(
             if let Ok(parsed) = block_mgr.apply_directive(ip, 0, 0) {
                 match parsed {
                     ParsedBlocklistKey::V4(k) => {
-                        let _ = map_v4.insert(k, BlocklistEntry { expires_ns: 0 }, 0);
+                        map_v4
+                            .insert(k, BlocklistEntry { expires_ns: 0 }, 0)
+                            .map_err(|e| {
+                                format!("Failed to add IPv4 blocklist key '{}': {}", ip, e)
+                            })?;
                     }
                     ParsedBlocklistKey::V6(k) => {
-                        let _ = map_v6.insert(k, BlocklistEntry { expires_ns: 0 }, 0);
+                        map_v6
+                            .insert(k, BlocklistEntry { expires_ns: 0 }, 0)
+                            .map_err(|e| {
+                                format!("Failed to add IPv6 blocklist key '{}': {}", ip, e)
+                            })?;
                     }
                 }
                 counters.blocklist_updates += 1;

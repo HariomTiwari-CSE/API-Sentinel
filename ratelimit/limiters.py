@@ -194,7 +194,7 @@ class SlidingWindowLimiter:
             full_key = (cfg.name, scope_key)
             state = self._state.get(full_key)
             if state is None:
-                state = _WindowState()
+                state = _WindowState(timestamps=deque(maxlen=max(1, cfg.limit + 1)))
                 self._state.put(full_key, state, rec.ts)
 
             latest = max(state.latest_ts, rec.ts)
@@ -208,7 +208,8 @@ class SlidingWindowLimiter:
             else:
                 sorted_ts = list(state.timestamps)
                 bisect.insort(sorted_ts, rec.ts)
-                state.timestamps = deque(sorted_ts)
+                max_events = max(1, cfg.limit + 1)
+                state.timestamps = deque(sorted_ts[-max_events:], maxlen=max_events)
 
             state.latest_ts = latest
             while state.timestamps and state.timestamps[0] <= cutoff:
@@ -298,7 +299,11 @@ class BusinessFlowLimiter:
             full_key = (rule.name, scope_key)
             state = self._state.get(full_key)
             if state is None:
-                state = _FlowState()
+                max_events = max(1, rule.max_hits + 1)
+                state = _FlowState(
+                    events=deque(maxlen=max_events),
+                    completed_sequences=deque(maxlen=max_events),
+                )
                 self._state.put(full_key, state, rec.ts)
 
             latest = max(state.latest_ts, rec.ts)

@@ -216,5 +216,7 @@ class RateLimitConfig:
     flow_rules: tuple[BusinessFlowRule, ...] = field(default_factory=default_business_flow_rules)
     bot: BotDetectionConfig = field(default_factory=BotDetectionConfig)
     max_tracked_keys: int = 10_000
+    max_retained_findings: int = 5_000
+    max_events_per_key: int = 10_000
     state_ttl_s: float = 300.0
     dedup_cooldown_s: float = 30.0

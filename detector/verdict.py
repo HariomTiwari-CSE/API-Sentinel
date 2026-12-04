@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import math
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Protocol
@@ -44,6 +44,8 @@ class VerdictConfig:
     window_s: float = 60.0
     ttl_s: int = 300
     block_by: str = "src_ip"
+    max_tracked_keys: int = 10_000
+    max_history_per_key: int = 1_000
 
 
 class VerdictEngine:
@@ -52,7 +54,7 @@ class VerdictEngine:
     def __init__(self, sink: BlocklistSink | None = None, config: VerdictConfig | None = None):
         self.sink = sink
         self.config = config or VerdictConfig()
-        self._history: dict[str, deque[float]] = defaultdict(deque)
+        self._history: OrderedDict[str, deque[float]] = OrderedDict()
 
     def _resolve_key(self, finding: Finding) -> str:
         if self.config.block_by == "user":
@@ -75,11 +77,29 @@ class VerdictEngine:
         should_block = sev in cfg.block_on_severities
 
         if key and sev_rank >= min_rank:
-            q = self._history[key]
-            q.append(ts)
-            cutoff = ts - cfg.window_s
+            q = self._history.get(key)
+            if q is None:
+                max_keys = max(1, cfg.max_tracked_keys)
+                if len(self._history) >= max_keys:
+                    self._history.popitem(last=False)
+                q = deque()
+                self._history[key] = q
+            else:
+                self._history.move_to_end(key)
+
+            latest_ts = max(q[-1] if q else ts, ts)
+            cutoff = latest_ts - cfg.window_s
             while q and q[0] < cutoff:
                 q.popleft()
+            if ts >= cutoff:
+                if not q or ts >= q[-1]:
+                    q.append(ts)
+                else:
+                    ordered = sorted((*q, ts))[-max(1, cfg.max_history_per_key) :]
+                    q.clear()
+                    q.extend(ordered)
+                while len(q) > max(1, cfg.max_history_per_key):
+                    q.popleft()
             if not should_block and len(q) >= cfg.escalate_threshold:
                 should_block = True
                 policy = "repeat_offense_escalation"

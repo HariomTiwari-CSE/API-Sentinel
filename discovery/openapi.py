@@ -261,6 +261,30 @@ def _parse_simple_yaml(text: str) -> Any:
                 tokens.append((indent, f"{json.dumps(key)}: {json.dumps(joined)}"))
                 continue
 
+        kv = _split_yaml_key_val(stripped)
+        if (
+            not stripped.startswith("- ")
+            and stripped != "-"
+            and kv is not None
+            and kv[1]
+            and not kv[1].startswith(("'", '"'))
+        ):
+            key, scalar = kv
+            fragments = [scalar]
+            while idx < len(raw_lines):
+                nxt = _strip_yaml_comment(raw_lines[idx]).rstrip()
+                if not nxt.strip():
+                    break
+                nxt_indent = len(nxt) - len(nxt.lstrip(" "))
+                if nxt_indent <= indent:
+                    break
+                fragments.append(nxt.strip())
+                idx += 1
+            if len(fragments) > 1:
+                folded = " ".join(fragments)
+                tokens.append((indent, f"{json.dumps(key)}: {json.dumps(folded)}"))
+                continue
+
         tokens.append((indent, stripped))
 
     if not tokens:
@@ -316,7 +340,13 @@ def _parse_simple_yaml(text: str) -> Any:
             pos += 1
             if val_str:
                 mapping[key] = _parse_yaml_scalar(val_str)
-            elif pos < len(tokens) and tokens[pos][0] > base_indent:
+            elif pos < len(tokens) and (
+                tokens[pos][0] > base_indent
+                or (
+                    tokens[pos][0] == base_indent
+                    and (tokens[pos][1].startswith("- ") or tokens[pos][1] == "-")
+                )
+            ):
                 child, pos = parse_block(pos, tokens[pos][0])
                 mapping[key] = child
             else:

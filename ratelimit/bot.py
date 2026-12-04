@@ -39,9 +39,11 @@ class BotDetector:
         *,
         max_keys: int = 10_000,
         ttl_s: float = 300.0,
+        max_events_per_key: int = 10_000,
     ) -> None:
         self.config = config
         self._state = BoundedStateTable(max_keys=max_keys, ttl_s=ttl_s)
+        self.max_events_per_key = max(1, max_events_per_key)
         self._max_window = max(
             config.burst_window_s,
             config.enum_window_s,
@@ -64,7 +66,7 @@ class BotDetector:
         actor_key = resolve_scope_key(rec, route_template, "ip")
         trace = self._state.get(actor_key)
         if trace is None:
-            trace = _ActorTrace()
+            trace = _ActorTrace(events=deque(maxlen=self.max_events_per_key))
             self._state.put(actor_key, trace, rec.ts)
 
         latest = max(trace.latest_ts, rec.ts)

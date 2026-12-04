@@ -1,6 +1,7 @@
 """Unified RateLimitEngine orchestrating rate limiters, bot heuristics, and deduplication."""
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Iterable
 from typing import Any
 
@@ -47,12 +48,15 @@ class RateLimitEngine:
             self.config.bot,
             max_keys=self.config.max_tracked_keys,
             ttl_s=self.config.state_ttl_s,
+            max_events_per_key=self.config.max_events_per_key,
         )
         self._dedup = BoundedStateTable(
             max_keys=self.config.max_tracked_keys,
             ttl_s=max(self.config.state_ttl_s, self.config.dedup_cooldown_s),
         )
-        self._findings: list[RateLimitFinding] = []
+        self._findings: deque[RateLimitFinding] = deque(
+            maxlen=max(1, self.config.max_retained_findings)
+        )
         self.processed_count: int = 0
         self.malformed_dropped_count: int = 0
         self._latest_ts: float = 0.0

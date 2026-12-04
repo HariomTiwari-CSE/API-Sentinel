@@ -1,7 +1,7 @@
 """FastAPI telemetry & PII-masking gateway serving the API-Sentinel React dashboard.
 
 Run with:
-    uvicorn masking.server:app --host 0.0.0.0 --port 8000
+    uvicorn masking.server:app --host 127.0.0.1 --port 8000
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ import json
 import os
 import re
 import time
-from collections import Counter
+from collections import Counter, OrderedDict
 from pathlib import Path
 from typing import Any
 
@@ -105,6 +105,7 @@ DEFAULT_CORS_ORIGINS: tuple[str, ...] = (
     "http://127.0.0.1:5173",
 )
 MAX_WS_CLIENTS = 100
+MAX_INVENTORY_ENTRIES = 5000
 MAX_PAGE_LIMIT = 500
 MAX_PREVIEW_BYTES = 65_536
 ALLOWED_SEVERITIES: frozenset[str] = frozenset({"critical", "high", "medium", "low", "info"})
@@ -230,7 +231,7 @@ class TelemetryStore:
         self.masker = masker or PIIMasker(MaskingConfig())
         self.findings: list[dict[str, Any]] = []
         self.records: list[dict[str, Any]] = []
-        self.inventory: dict[str, dict[str, Any]] = {}
+        self.inventory: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self.redaction_totals: Counter[str] = Counter()
         self.clients: list[WebSocket] = []
         self.seeded: bool = False
@@ -285,7 +286,7 @@ class TelemetryStore:
         if ep_key:
             parts = ep_key.split(" ", 1)
             method, path = (parts[0], parts[1]) if len(parts) == 2 else ("GET", ep_key)
-            entry = self.inventory.setdefault(
+            entry = self._get_or_create_inventory_entry(
                 ep_key,
                 {
                     "endpoint": path,
@@ -330,7 +331,7 @@ class TelemetryStore:
         self.records = self.records[:1000]
 
         ep_key = f"{masked.get('method', 'GET')} {self._normalize_path(masked.get('path', '/'))}"
-        entry = self.inventory.setdefault(
+        entry = self._get_or_create_inventory_entry(
             ep_key,
             {
                 "endpoint": self._normalize_path(masked.get("path", "/")),
@@ -418,6 +419,9 @@ class TelemetryStore:
             for item in json.loads(inventory_file.read_text(encoding="utf-8")):
                 key = f"{item['method']} {item['endpoint']}"
                 self.inventory[key] = item
+                self.inventory.move_to_end(key)
+                while len(self.inventory) > MAX_INVENTORY_ENTRIES:
+                    self.inventory.popitem(last=False)
         if findings_file.exists():
             self.seeded = True
             for line in findings_file.read_text(encoding="utf-8").splitlines():
@@ -437,6 +441,19 @@ class TelemetryStore:
         if ftype == "ZOMBIE_API":
             return "zombie"
         return "documented"
+
+    def _get_or_create_inventory_entry(
+        self, key: str, initial: dict[str, Any]
+    ) -> dict[str, Any]:
+        entry = self.inventory.get(key)
+        if entry is not None:
+            self.inventory.move_to_end(key)
+            return entry
+        if len(self.inventory) >= MAX_INVENTORY_ENTRIES:
+            self.inventory.popitem(last=False)
+        entry = dict(initial)
+        self.inventory[key] = entry
+        return entry
 
     @staticmethod
     def _normalize_path(path: str) -> str:

@@ -19,6 +19,37 @@ _TESTBED_OPENAPI = Path(__file__).resolve().parents[2] / "testbed" / "openapi.ya
 _TESTBED_TRAFFIC = Path(__file__).resolve().parents[2] / "testbed" / "data" / "traffic_records.jsonl"
 
 
+class TestSimpleYamlParser(unittest.TestCase):
+    def test_parses_indentless_lists_without_dropping_following_keys(self) -> None:
+        parsed = _parse_simple_yaml(
+            "openapi: 3.0.3\n"
+            "paths:\n"
+            "  /users:\n"
+            "    description: A plain scalar value that continues\n"
+            "      on a more-indented line.\n"
+            "    get:\n"
+            "      parameters:\n"
+            "      - name: limit\n"
+            "        in: query\n"
+            "        schema:\n"
+            "          type: integer\n"
+            "      responses:\n"
+            "        '200':\n"
+            "          description: ok\n"
+        )
+
+        self.assertEqual(parsed["openapi"], "3.0.3")
+        path_item = parsed["paths"]["/users"]
+        self.assertEqual(
+            path_item["description"],
+            "A plain scalar value that continues on a more-indented line.",
+        )
+        operation = path_item["get"]
+        self.assertEqual(operation["parameters"][0]["name"], "limit")
+        self.assertEqual(operation["parameters"][0]["schema"]["type"], "integer")
+        self.assertIn("200", operation["responses"])
+
+
 class TestRouteNormalization(unittest.TestCase):
     def test_preserves_api_versions_and_extracts_numeric_and_uuid_params(self) -> None:
         v1_debug = normalize_route("/api/v1/debug/users")
@@ -39,6 +70,33 @@ class TestRouteNormalization(unittest.TestCase):
         nested = normalize_route("/api/users/5/orders/1001")
         self.assertEqual(nested.template, "/api/users/{user_id}/orders/{order_id}")
         self.assertEqual(nested.canonical_key, "/api/users/{}/orders/{}")
+
+    def test_observed_endpoints_and_findings_have_configurable_caps(self) -> None:
+        baseline = {
+            "openapi": "3.0.3",
+            "info": {"title": "test", "version": "1"},
+            "paths": {"/known": {"get": {"responses": {"200": {"description": "ok"}}}}},
+        }
+        engine = DiscoveryEngine(
+            DiscoveryConfig(max_observed_endpoints=2, max_retained_findings=1),
+            baseline=baseline,
+        )
+        for idx, suffix in enumerate(("alpha", "beta", "gamma")):
+            engine.observe(
+                {
+                    "ts": 100.0 + idx,
+                    "method": "GET",
+                    "path": f"/shadow/{suffix}",
+                    "status": 200,
+                }
+            )
+
+        self.assertEqual(len(engine._endpoints), 2)
+        self.assertEqual(engine.dropped_endpoint_count, 1)
+        diff = engine.compare_baseline()
+        self.assertEqual(len(diff["newly_emitted_findings"]), 2)
+        self.assertEqual(len(engine.get_findings()), 1)
+        self.assertEqual(engine.dropped_finding_count, 1)
 
 
 class TestSchemaAndOpenApiInference(unittest.TestCase):

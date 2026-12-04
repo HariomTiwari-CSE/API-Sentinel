@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import unittest
+from unittest.mock import patch
 
 from masking.pii import MaskingConfig, PIIMasker
 from masking.server import (
@@ -136,6 +137,16 @@ class TestMaskingSecurityHardening(unittest.TestCase):
             resolve_cors_origins("*, https://soc.local:8443/ , ftp://bad.local, http://localhost:3000"),
             ["https://soc.local:8443", "http://localhost:3000"],
         )
+
+    def test_inventory_lru_cap_evicts_oldest_endpoint(self) -> None:
+        store = TelemetryStore()
+        with patch("masking.server.MAX_INVENTORY_ENTRIES", 2):
+            store.ingest_record({"method": "GET", "path": "/one", "status": 200})
+            store.ingest_record({"method": "GET", "path": "/two", "status": 200})
+            store.ingest_record({"method": "GET", "path": "/one", "status": 200})
+            store.ingest_record({"method": "GET", "path": "/three", "status": 200})
+
+        self.assertEqual(set(store.inventory), {"GET /one", "GET /three"})
 
     def test_query_filter_and_pagination_validation(self) -> None:
         self.assertEqual(validate_pagination(50, 0), (50, 0))

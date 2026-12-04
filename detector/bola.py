@@ -7,7 +7,7 @@ other ID is suspicious, and more so if the ID is known to belong to someone else
 from __future__ import annotations
 
 import math
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 from dataclasses import dataclass
 
 from .models import Finding, Record
@@ -28,12 +28,14 @@ class BolaConfig:
     public_resources: frozenset = frozenset({"products", "categories"})
     privileged_roles: frozenset = frozenset({"admin"})
     learn_unowned_first_touch: bool = False  # accept deep links to never-seen IDs
+    max_tracked_attempt_keys: int = 10_000
+    max_attempts_per_key: int = 1_000
 
 class BolaDetector:
     def __init__(self, ownership: OwnershipMap | None = None, config: BolaConfig | None = None):
         self.ownership = ownership if ownership is not None else OwnershipMap()
         self.config = config or BolaConfig()
-        self._attempts: dict[tuple[str, str], deque] = defaultdict(deque)
+        self._attempts: OrderedDict[tuple[str, str], deque] = OrderedDict()
 
     # -- learning --------------------------------------------------------
     def learn_only(self, rec: Record) -> None:
@@ -77,7 +79,16 @@ class BolaDetector:
         # Unauthorized access. Never learn from this response, otherwise a
         # successful attack would authorize itself on the next request.
         ts = rec.ts if math.isfinite(rec.ts) else 0.0
-        queue = self._attempts[(rec.user, resource)]
+        attempt_key = (rec.user, resource)
+        queue = self._attempts.get(attempt_key)
+        if queue is None:
+            max_keys = max(1, cfg.max_tracked_attempt_keys)
+            if len(self._attempts) >= max_keys:
+                self._attempts.popitem(last=False)
+            queue = deque(maxlen=max(1, cfg.max_attempts_per_key))
+            self._attempts[attempt_key] = queue
+        else:
+            self._attempts.move_to_end(attempt_key)
         queue.append((ts, oid, rec.status))
         cutoff = ts - cfg.enum_window_s
         while queue and queue[0][0] < cutoff:

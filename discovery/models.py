@@ -60,6 +60,8 @@ class DiscoveryConfig:
     include_examples: bool = True
     max_schema_depth: int = 8
     max_example_keys: int = 20
+    max_observed_endpoints: int = 10_000
+    max_retained_findings: int = 10_000
     title: str = "API-Sentinel Observed OpenAPI Schema"
     version: str = "0.1.0-inferred"
 
