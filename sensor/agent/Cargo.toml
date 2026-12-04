@@ -1,0 +1,11 @@
+[package]
+name = "api-sentinel-sensor-agent"
+version = "0.1.0"
+edition = "2021"
+description = "User-space eBPF ring-buffer loader, RawFragment adapter, blocklist sync, and mock replay CLI for API-Sentinel"
+
+[dependencies]
+api-sentinel-sensor-common = { path = "../common" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+aya = "0.13"
