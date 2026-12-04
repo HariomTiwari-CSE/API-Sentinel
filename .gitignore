@@ -1,14 +1,20 @@
-# Byte-compiled / optimized / DLL files
+# Python bytecode, packaging & caches
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
 
 # Testing & coverage
 .pytest_cache/
 .coverage
+coverage.xml
 htmlcov/
 
-# Environments, variables and secrets
+# Environments & secrets
 .env
 .env.*
 !.env.example
@@ -21,15 +27,19 @@ env/
 venv/
 ENV/
 
-# Node / Vite dashboard dependencies & build output
+# Node / Vite dashboard
 node_modules/
 dashboard/node_modules/
 dashboard/dist/
+.vite/
+dashboard/.vite/
+*.local
 
-# Logs, temporary & local shell / editor artifacts
+# Logs, temporary & editor files
 *.log
 *.tmp
 *.bak
+*.orig
 powershell.bat
 *.swp
 *.swo
@@ -38,13 +48,13 @@ powershell.bat
 .DS_Store
 Thumbs.db
 
-# Rust / Cargo (Cargo.lock preserved ignored per origin/Prince library convention)
+# Rust / Cargo
 target/
 **/target/
 **/*.rs.bk
 Cargo.lock
 
-# Local temporary / backups / agent-only files (never commit to repo)
+# Local workspace & temporary files
 backup/
 backups/
 scratch/
