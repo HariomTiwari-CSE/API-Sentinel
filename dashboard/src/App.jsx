@@ -600,6 +600,10 @@ export default function App() {
         )}
       </main>
 
+      <footer style={{ textAlign: "center", padding: "1rem", color: "var(--muted)", fontSize: "0.78rem", borderTop: "1px solid var(--border)" }}>
+        API-Sentinel v{APP_VERSION} &bull; Target: crAPI Testbed &bull; PII Masking Enabled
+      </footer>
+
       {selectedFinding && (
         <div className="drawer-backdrop" onClick={() => setSelectedFinding(null)}>
           <aside className="drawer" onClick={(e) => e.stopPropagation()}>
