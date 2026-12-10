@@ -448,6 +448,19 @@ export default function App() {
                 <option value="block">Block</option>
                 <option value="alert">Alert</option>
               </select>
+              {(search || sevFilter !== "all" || owaspFilter !== "all" || actionFilter !== "all") && (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    setSearch("");
+                    setSevFilter("all");
+                    setOwaspFilter("all");
+                    setActionFilter("all");
+                  }}
+                >
+                  Clear
+                </button>
+              )}
             </div>
 
             <FindingsTable rows={filteredFindings} onSelect={setSelectedFinding} />
