@@ -19,6 +19,7 @@ from __future__ import annotations
 import copy
 import re
 from dataclasses import dataclass, field
+from itertools import islice
 from typing import Any
 
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{6,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{3,}\b")
@@ -299,14 +300,16 @@ class PIIMasker:
             return out_dict
 
         if isinstance(value, (list, tuple, set)):
-            seq = list(value)
             max_items = max(1, self.config.max_items_per_collection)
-            sliced = seq[:max_items]
+            # Read only one item beyond the configured cap so truncation can be
+            # reported without copying an arbitrarily large input collection.
+            sampled = list(islice(iter(value), max_items + 1))
+            sliced = sampled[:max_items]
             masked_list = [
                 self._walk(item, counts, key_hint=key_hint, _depth=_depth + 1)
                 for item in sliced
             ]
-            if len(seq) > max_items:
+            if len(sampled) > max_items:
                 self._bump(counts, "truncated_items")
                 masked_list.append("[TRUNCATED_ITEMS]")
             return masked_list

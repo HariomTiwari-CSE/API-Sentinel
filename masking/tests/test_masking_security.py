@@ -97,6 +97,20 @@ class TestMaskingSecurityHardening(unittest.TestCase):
         self.assertNotIn("synDeepPassword", dumped)
         self.assertNotIn("synTailSecret", dumped)
 
+    def test_collection_limit_does_not_consume_unbounded_input(self) -> None:
+        class GuardedList(list):
+            def __iter__(self):
+                for idx in range(len(self)):
+                    if idx >= 4:
+                        raise AssertionError("masker consumed past the configured cap")
+                    yield self[idx]
+
+        masker = PIIMasker(MaskingConfig(max_items_per_collection=3))
+        result = masker.mask_any(GuardedList(range(10_000)))
+
+        self.assertEqual(result.data, [0, 1, 2, "[TRUNCATED_ITEMS]"])
+        self.assertEqual(result.categories["truncated_items"], 1)
+
     def test_telemetry_store_fallback_blocks_raw_secrets_on_masker_error(self) -> None:
         store = TelemetryStore()
 
