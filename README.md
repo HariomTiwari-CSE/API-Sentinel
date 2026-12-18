@@ -310,12 +310,41 @@ npm --prefix dashboard test
 npm --prefix dashboard run build
 ```
 
-### C. Linux Live Sensor + Rust Parser Commands (Linux Host Only)
+### C. Run on Linux (Full Stack + Live eBPF Sensor & Rust Parser)
+
+#### 1. Python Backend, Testbed & React Dashboard (Linux)
 ```bash
+# 1. Python virtual environment + dependencies setup
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+
+# 2. Terminal 1: Telemetry & Masking Gateway start karein (http://127.0.0.1:8000)
+.venv/bin/python -m uvicorn masking.server:app --host 127.0.0.1 --port 8000
+
+# 3. Terminal 2: React Dashboard start karein (http://localhost:5173/)
+npm --prefix dashboard install
+npm --prefix dashboard run dev
+
+# 4. (Optional Terminal 3): crAPI Flask Testbed start karein (http://127.0.0.1:8888)
+.venv/bin/python -m testbed.app.server
+```
+
+#### 2. Rust Parser + Live Kernel eBPF/XDP Sensor (Linux Kernel >= 5.15 with BTF)
+```bash
+# One-time toolchain setup on Linux (requires clang, llvm, gcc)
+rustup toolchain install nightly --component rust-src
+cargo install bpf-linker
+
+# Build & test Rust HTTP parser CLI (sentinel-parser)
 cargo test --manifest-path parser/Cargo.toml
 cargo build --manifest-path parser/Cargo.toml --bin sentinel-parser --release
+
+# Build eBPF kernel program + user-space sensor agent
 cargo +nightly build --manifest-path sensor/ebpf/Cargo.toml --target bpfel-unknown-none -Z build-std=core --release
 cargo test --workspace --manifest-path sensor/Cargo.toml
+cargo build --workspace --manifest-path sensor/Cargo.toml --release
+
+# Run live eBPF capture + XDP enforcement (replace eth0 with lo for local loopback testbed)
 sudo ./sensor/target/release/api-sentinel-sensor-agent --mode linux-ebpf --iface eth0 --xdp --ebpf-obj sensor/ebpf/target/bpfel-unknown-none/release/api-sentinel-sensor-ebpf
 ```
 
