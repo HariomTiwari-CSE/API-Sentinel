@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🛡️ API-Sentinel (`Prince` Branch — Sensor & HTTP Parser)
+# 🛡️ API-Sentinel (`Prince` Branch -- Sensor & HTTP Parser)
 
 ### **Network Packet Capture (`sensor/`) & Rust HTTP/1.x Stream Parser (`parser/`)**
 
