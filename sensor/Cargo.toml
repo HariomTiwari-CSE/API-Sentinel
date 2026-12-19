@@ -1,0 +1,10 @@
+[workspace]
+resolver = "2"
+members = [
+    "common",
+    "agent",
+]
+# The eBPF kernel crate targets `bpfel-unknown-none` (#![no_std], #![no_main])
+# and is built separately on Linux via:
+#   cargo +nightly build --manifest-path ebpf/Cargo.toml --target bpfel-unknown-none -Z build-std=core --release
+exclude = ["ebpf"]

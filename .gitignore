@@ -1,38 +1,71 @@
-# Byte-compiled / optimized / DLL files
+# Python bytecode, packaging & caches
 __pycache__/
 *.py[cod]
 *$py.class
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
 
 # Testing & coverage
 .pytest_cache/
 .coverage
+coverage.xml
 htmlcov/
 
-# Environments
+# Environments & secrets
 .env
-.venv
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+credentials/
+.venv/
 env/
 venv/
 ENV/
 
-# Local shell / editor artifacts
+# Node / Vite dashboard
+node_modules/
+dashboard/node_modules/
+dashboard/dist/
+.vite/
+dashboard/.vite/
+*.local
+
+# Logs, temporary & editor files
+*.log
+*.tmp
+*.bak
+*.orig
 powershell.bat
 *.swp
 *.swo
 .vscode/
 .idea/
+.DS_Store
+Thumbs.db
 
 # Rust / Cargo
 target/
+**/target/
 **/*.rs.bk
 Cargo.lock
 
-# Local visual dashboard (never push to repo, easy to delete)
-visualizer/
-visualizer.html
-dashboard.html
-run_dashboard.bat
-demo.py
+# Local workspace & temporary files
+*.ppt
+*.pptx
+*.docx
+*_Report.md
+API-Sentinel_Project_Report.*
+backup/
+backups/
+scratch/
+/visualizer/
+/visualizer.html
+/dashboard.html
+/run_dashboard.bat
+/demo.py
 AGENT_PROJECT_INSTRUCTIONS.md
-
-

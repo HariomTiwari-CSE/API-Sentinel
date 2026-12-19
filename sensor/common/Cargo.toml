@@ -1,0 +1,9 @@
+[package]
+name = "api-sentinel-sensor-common"
+version = "0.1.0"
+edition = "2021"
+description = "Shared no_std ABI event and blocklist types between API-Sentinel eBPF kernel hooks and user-space agent"
+
+[lib]
+name = "api_sentinel_sensor_common"
+path = "src/lib.rs"

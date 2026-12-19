@@ -1,0 +1,23 @@
+[package]
+name = "api-sentinel-sensor-ebpf"
+version = "0.1.0"
+edition = "2021"
+description = "Linux kernel eBPF TC capture and XDP/TC IP blocklist hooks for API-Sentinel (requires Linux nightly + bpf-linker)"
+
+[dependencies]
+api-sentinel-sensor-common = { path = "../common" }
+aya-ebpf = "0.1"
+
+[[bin]]
+name = "api-sentinel-sensor-ebpf"
+path = "src/main.rs"
+
+[profile.dev]
+panic = "abort"
+opt-level = 3
+
+[profile.release]
+panic = "abort"
+opt-level = 3
+lto = true
+codegen-units = 1
