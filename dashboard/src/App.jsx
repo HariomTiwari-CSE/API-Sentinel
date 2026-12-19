@@ -33,6 +33,11 @@ import {
   requestMaskPreview,
   resolveApiConfig,
 } from "./api/sentinelClient";
+import {
+  AttackTypeChartCard,
+  EndpointTrafficChartCard,
+  SeverityDonutCard,
+} from "./components/AnalyticsCharts";
 
 function clientMaskPreview(input) {
   let redactions = 0;
@@ -612,7 +617,19 @@ export default function App() {
                 </div>
               </div>
             </section>
-            <div className="grid-2">
+
+            <div className="grid-2-even">
+              <SeverityDonutCard
+                findings={findings}
+                proposedBlocks={metrics.proposedBlocks}
+                confirmedEnforced={metrics.confirmedEnforced}
+              />
+              <AttackTypeChartCard findings={findings} />
+            </div>
+
+            <div className="grid-2-even">
+              <EndpointTrafficChartCard inventory={inventory} />
+
               <div className="card">
                 <h2 className="section-title">
                   <span>OWASP API Top 10 Distribution</span>
@@ -636,54 +653,54 @@ export default function App() {
                   Target testbed: <strong>crAPI</strong> (Identity, Workshop, Community &amp; Legacy v1 APIs).
                 </p>
               </div>
+            </div>
 
-              <div className="card">
-                <h2 className="section-title">
-                  <span>Shadow &amp; Zombie Surface Snapshot</span>
-                  <span className="badge status-shadow">{metrics.shadowOrZombie} Unmanaged</span>
-                </h2>
-                <div className="table-wrap">
-                  <table>
-                    <thead>
+            <div className="card">
+              <h2 className="section-title">
+                <span>Shadow &amp; Zombie Surface Snapshot</span>
+                <span className="badge status-shadow">{metrics.shadowOrZombie} Unmanaged</span>
+              </h2>
+              <div className="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Endpoint</th>
+                      <th>Status</th>
+                      <th>OWASP</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {inventory.length === 0 ? (
                       <tr>
-                        <th>Endpoint</th>
-                        <th>Status</th>
-                        <th>OWASP</th>
+                        <td colSpan={3} className="empty-cell">
+                          No endpoints observed yet.
+                        </td>
                       </tr>
-                    </thead>
-                    <tbody>
-                      {inventory.length === 0 ? (
-                        <tr>
-                          <td colSpan={3} className="empty-cell">
-                            No endpoints observed yet.
+                    ) : (
+                      inventory.slice(0, 5).map((ep, idx) => (
+                        <tr key={idx}>
+                          <td>
+                            <code>{ep.method} {ep.endpoint}</code>
+                          </td>
+                          <td>
+                            <span className={`badge status-${ep.status}`}>{ep.status}</span>
+                          </td>
+                          <td>
+                            {ep.owasp_tags?.length ? (
+                              ep.owasp_tags.map((tag) => (
+                                <span key={tag} className="badge owasp-pill" style={{ marginRight: 4 }}>
+                                  {tag}
+                                </span>
+                              ))
+                            ) : (
+                              <span className="kpi-sub">Clean</span>
+                            )}
                           </td>
                         </tr>
-                      ) : (
-                        inventory.slice(0, 5).map((ep, idx) => (
-                          <tr key={idx}>
-                            <td>
-                              <code>{ep.method} {ep.endpoint}</code>
-                            </td>
-                            <td>
-                              <span className={`badge status-${ep.status}`}>{ep.status}</span>
-                            </td>
-                            <td>
-                              {ep.owasp_tags?.length ? (
-                                ep.owasp_tags.map((tag) => (
-                                  <span key={tag} className="badge owasp-pill" style={{ marginRight: 4 }}>
-                                    {tag}
-                                  </span>
-                                ))
-                              ) : (
-                                <span className="kpi-sub">Clean</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  </table>
-                </div>
+                      ))
+                    )}
+                  </tbody>
+                </table>
               </div>
             </div>
 

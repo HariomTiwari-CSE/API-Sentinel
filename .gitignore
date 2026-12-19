@@ -55,6 +55,11 @@ target/
 Cargo.lock
 
 # Local workspace & temporary files
+*.ppt
+*.pptx
+*.docx
+*_Report.md
+API-Sentinel_Project_Report.*
 backup/
 backups/
 scratch/
