@@ -1,10 +1,10 @@
 # 🧩 HTTP Parser Module (`parser/`)
 
-> **Assigned to:** Prince Kumar (Contributor 2)  
+> **Assigned to:** Prince Kumar  
 > **Language:** Rust (Rust 2021 edition)  
 > **Crate Name:** `api-sentinel-parser`  
-> **Upstream input:** Raw socket chunks from Pranav's eBPF sensor & Rust agent (`sensor/`)  
-> **Downstream output:** Clean, structured `Record`s for Agam (`discovery/`) and Hariom (`detector/`)
+> **Upstream input:** Raw socket chunks from the eBPF sensor & Rust agent (`sensor/`)  
+> **Downstream output:** Clean, structured `Record`s for `backend/` and Hariom's engines (`detector/`, `discovery/`, `ratelimit/`)
 
 ---
 
@@ -36,11 +36,14 @@ parser/
 │   ├── response.rs             # HTTP response status-line, header, and body parser
 │   ├── auth.rs                 # Zero-dependency JWT and API-key identity reader
 │   ├── base.rs                 # HttpParser trait interface
-│   └── reassembler.rs          # TCP stream reassembly, request-response matching, latency
+│   ├── reassembler.rs          # TCP stream reassembly, request-response matching, latency
+│   └── bin/
+│       └── sentinel_parser.rs  # JSONL stdin/stdout CLI bridge for backend/parser_bridge.py
 ├── benches/
 │   ├── parser_benchmarks.rs          # Reproducible Rust benchmarks (GET, POST JSON, Chunked, Pipelined, 50-conn)
 │   └── bench_runner.py               # Empirical benchmark measurement runner
 ├── tests/
+│   ├── cli_bridge_tests.rs           # JSONL stdin/stdout bridge tests
 │   ├── foundation_tests.rs           # Core unit tests (Days 1–5)
 │   ├── traffic_and_security_tests.rs # Synthetic traffic, security payloads, regressions & perf (Day 6)
 │   ├── body_parsing_tests.rs         # Advanced JSON, form-urlencoded & body limits tests (Day 7)

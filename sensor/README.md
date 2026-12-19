@@ -1,86 +1,89 @@
 # `sensor/` — Linux eBPF Network Sensor & Windows Mock Replay
 
+> **Assigned to:** Prince Kumar  
 > **Kernel Stack (Linux only):** Rust + Aya eBPF (`TC` ingress/egress + `XDP` IP blocklist)  
 > **User-Space Stack:** Rust (`api-sentinel-sensor-agent`) + Windows Python mock/replay harness (`replay.py`)  
 > **Output Contract:** `RawFragment` JSONL for `parser/` (`api-sentinel-parser`)
 
 ---
 
-## 1. Sensor Ka Role Kya Hai?
+## 1. What This Module Does
 
-API-Sentinel application code mein koi badlav kiye bina traffic monitor karta hai. `sensor/` system ka sabse niche wala (kernel-level) hissa hai:
-1. **Live Traffic Capture (Linux eBPF):** Linux kernel ke Traffic Control (`tc_ingress`, `tc_egress`) hook par har TCP packet ka payload aur metadata (`src_ip`, `dst_ip`, `src_port`, `dst_port`, `tcp_seq`, `tcp_flags`, `ifindex`, `timestamp_ns`) utha kar `EVENTS` Ring Buffer mein bhejta hai.
-2. **Parser Handoff:** User-space agent (`api-sentinel-sensor-agent`) ring buffer se events nikal kar `parser/` ke exact `RawFragment` JSONL format mein convert karta hai.
-3. **IP Blocklist Enforcement (Linux eBPF):** `BLOCKLIST_V4` aur `BLOCKLIST_V6` kernel hash maps (`max_entries = 10,000`) se blocked IPs ko `XDP_DROP` (ya `TC_ACT_SHOT`) par turant drop karta hai. *(Note: eBPF sirf IP-level packet drop karta hai — HTTP/JSON property-level BOLA logic user-space `detector/` mein hota hai.)*
+API-Sentinel watches API traffic without changing any application code. `sensor/` is the lowest (network-level) layer of the system:
+
+1. **Live Traffic Capture (Linux eBPF):** Attaches to Linux kernel Traffic Control (`tc_ingress`, `tc_egress`) hooks, copies TCP payload bytes and metadata (`src_ip`, `dst_ip`, `src_port`, `dst_port`, `tcp_seq`, `tcp_flags`, `ifindex`, `timestamp_ns`), and sends them through the kernel `EVENTS` ring buffer.
+2. **Parser Handoff:** The user-space Rust agent (`api-sentinel-sensor-agent`) reads events from the ring buffer and converts them into `RawFragment` JSON lines for `parser/`.
+3. **IP Blocklist Enforcement (Linux eBPF):** Uses `BLOCKLIST_V4` and `BLOCKLIST_V6` kernel hash maps (`max_entries = 10,000`) to drop traffic from blocked IPs immediately via `XDP_DROP` (or `TC_ACT_SHOT`). *(Note: eBPF drops by IP; HTTP/JSON logic like BOLA runs in user-space `detector/`.)*
 
 ---
 
 ## 2. Linux Prerequisites (Live eBPF Capture & Enforcement)
 
-Native eBPF execution **sirf Linux par chalta hai** (Windows native Linux eBPF run nahi karta):
-- Linux kernel >= 5.15 with eBPF, `RingBuf`, BTF (`/sys/kernel/btf/vmlinux`), aur `tc` / `xdp` support
-- Rust `nightly` toolchain + `rust-src` component (`rustup toolchain install nightly --component rust-src`)
+Native eBPF execution **only runs on Linux** (Windows does not support native Linux eBPF):
+- Linux kernel >= 5.15 with eBPF, `RingBuf`, BTF (`/sys/kernel/btf/vmlinux`), and `tc` / `xdp` support
+- Rust `nightly` toolchain + `rust-src` (`rustup toolchain install nightly --component rust-src`)
 - `bpf-linker` (`cargo install bpf-linker`) + `clang` / `llvm` / `gcc`
-- Root ya capabilities: `CAP_BPF`, `CAP_NET_ADMIN` (aur XDP/perf ke liye `CAP_PERFMON` ya `sudo`)
+- Root or Linux capabilities: `CAP_BPF`, `CAP_NET_ADMIN` (and `CAP_PERFMON` or `sudo` for XDP/perf)
 
 ---
 
 ## 3. Linux Build & Run Commands
 
 ```bash
-# 1. eBPF kernel bytecode build karein (Linux par)
+# 1. Build eBPF kernel bytecode (on Linux)
 cargo +nightly build --manifest-path sensor/ebpf/Cargo.toml \
   --target bpfel-unknown-none -Z build-std=core --release
 
-# 2. User-space sensor agent build & test karein
+# 2. Build & test the user-space sensor agent
 cargo test --workspace --manifest-path sensor/Cargo.toml
+cargo build --workspace --manifest-path sensor/Cargo.toml --release
 
-# 3. Live capture + optional XDP blocklist attach karein (privileged Linux host par)
+# 3. Run live capture + optional XDP blocklist (on privileged Linux host)
 sudo ./sensor/target/release/api-sentinel-sensor-agent \
   --mode linux-ebpf --iface eth0 --xdp \
   --ebpf-obj sensor/ebpf/target/bpfel-unknown-none/release/api-sentinel-sensor-ebpf
 ```
 
-*(Agent cleanly shutdown ke liye `SIGINT` / loop exit par stats report karta hai; live capture sirf Linux interface par verified hone par hi enforcement active maana jata hai.)*
+*(Press `Ctrl+C` / `SIGINT` to stop cleanly and print health stats. Kernel enforcement is only reported active when live eBPF/XDP is running on Linux.)*
 
 ---
 
 ## 4. Windows Mock / Replay Mode (Development Only)
 
-Windows par live kernel eBPF capture **possible nahi hai**. Windows development aur offline pipeline testing ke liye do mock/replay options hain:
+Windows cannot run live kernel eBPF capture. For Windows development and offline pipeline testing, `sensor/` provides two safe replay options:
 1. **Rust agent replay CLI:** `--mode replay --input <events.bin> --output <fragments.jsonl>`
-2. **Python mock/replay harness (`sensor/replay.py`):** Saved 2120-byte binary `SensorPacketEvent` frames ko decode karke `RawFragment` JSONL banata hai.
+2. **Python mock/replay harness (`sensor/replay.py`):** Decodes saved `2120`-byte binary `SensorPacketEvent` frames into `RawFragment` JSON lines.
 
-> **Important:** Mock/replay mode sirf saved frames read karta hai — yeh live network packets capture nahi karta aur koi kernel packet drop nahi karta (`blocklist_status = dry_run_not_enforced`).
+> **Important:** Mock/replay mode only reads saved frames — it does not sniff live network packets or drop kernel traffic (`blocklist_status = dry_run_not_enforced`).
 
-Windows par replay unit tests run karein:
-```bash
-python -m compileall -q sensor
-python -m unittest discover -s sensor/tests -v
+Run the replay unit tests on Windows:
+```powershell
+.\.venv\Scripts\python.exe -m compileall -q sensor
+.\.venv\Scripts\python.exe -m unittest discover -s sensor/tests -v
 ```
 
 ---
 
-## 5. Event Format (`SensorPacketEvent` v1) aur Parser Handoff
+## 5. Event Format (`SensorPacketEvent` v1) & Parser Handoff
 
 ### Binary Ring Buffer Schema (`sensor/common/src/lib.rs`, `2120` bytes, `#[repr(C)]`)
-- Scalar integers little-endian (`version=1`, `ip_family` `4|6`, `direction` `0=ingress|1=egress`, `tcp_flags`, `truncated`, `ifindex`, `src_port`, `dst_port`, `payload_len <= 2048`, `orig_payload_len`, `timestamp_ns`, `tcp_seq`)
-- `src_ip` (`16` bytes, network byte order), `dst_ip` (`16` bytes, network byte order)
-- `payload` (`[u8; 2048]`) — agar packet payload `2048` bytes se bada ho toh `truncated = 1` set hota hai aur `orig_payload_len` full size batata hai. Non-TCP aur empty-payload TCP packets skip kiye jate hain.
+- Little-endian header fields (`version=1`, `ip_family` `4|6`, `direction` `0=ingress|1=egress`, `tcp_flags`, `truncated`, `ifindex`, `src_port`, `dst_port`, `payload_len <= 2048`, `orig_payload_len`, `timestamp_ns`, `tcp_seq`)
+- `src_ip` (`16` bytes, network byte order) and `dst_ip` (`16` bytes, network byte order)
+- `payload` (`[u8; 2048]`) — payloads larger than `2048` bytes set `truncated = 1` and record the full size in `orig_payload_len`. Non-TCP and empty-payload TCP packets are skipped.
 
 ### Parser Handoff (`RawFragment` JSONL)
-`parser/src/models.rs::RawFragment` ke saath exact compatibility:
+Matches `parser/src/models.rs::RawFragment`:
 ```json
 {"connection_id":"10.0.0.5:45000->10.0.0.1:8080","ts":1731312000.250000,"direction":"ingress","payload":"GET /api/orders/1002 HTTP/1.1\r\nHost: api.local\r\n\r\n"}
 ```
-- Valid UTF-8 payload string ke roop mein emit hota hai; non-UTF-8/binary slices JSON byte array `[255, 0, ...]` ke roop mein emit hote hain (`serde_bytes_or_vec` compatible).
-- Health counters track hote hain: `packets_seen`, `payload_events`, `ringbuf_drops`, `truncations`, `parse_errors`, `loader_errors`, `blocked_packets`, `blocklist_updates`.
+- Valid UTF-8 payloads emit as strings; binary/non-UTF-8 slices emit as JSON byte arrays (`serde_bytes_or_vec` compatible).
+- Health counters tracked: `packets_seen`, `payload_events`, `ringbuf_drops`, `truncations`, `parse_errors`, `loader_errors`, `blocked_packets`, `blocklist_updates`.
 
 ---
 
-## 6. Limitations & Pending Integration
+## 6. Notes & Current Scope
 
-1. **Parser CLI Bridge Pending:** `parser/` abhi ek library crate (`[lib]`) hai; usmein `RawFragment` JSONL stdin/stdout binary (`[[bin]]`) agle integration step mein add hoga.
-2. **Detector -> Sensor Live Sync Pending:** `detector/verdict.py::JsonlSink` format (`parse_blocklist_jsonl_line`) supported hai, par continuous file/socket watcher aur kernel map sync loop Python orchestrator wiring ke baad live chalega.
-3. **Host Toolchain Status:** Current Windows machine par `cargo check --workspace` pass hota hai, par `cargo test` MSVC `link.exe` na hone se fail hota hai, `cargo-fmt` App Control policy (`os error 4551`) se blocked hai, aur `ebpf/` compile ke liye Linux `nightly` + `bpf-linker` chahiye.
-4. **TLS Traffic:** Kernel `tc` hooks plaintext HTTP payload dekhte hain; encrypted HTTPS/TLS traffic inspect karne ke liye future mein OpenSSL uprobes ya TLS-terminating proxy chahiye hoga.
+1. **Parser CLI Bridge:** `parser/src/bin/sentinel_parser.rs` provides the `sentinel-parser` JSONL stdin/stdout CLI consumed by `backend/parser_bridge.py`.
+2. **Detector -> Sensor Live Sync:** `detector/verdict.py::JsonlSink` format (`parse_blocklist_jsonl_line`) is supported; continuous live map sync runs when the Rust agent executes in Linux eBPF mode.
+3. **Host Toolchain Status:** On Windows without MSVC `link.exe`, `cargo check --workspace` passes while native Rust binary linking requires MSVC Build Tools or Linux GCC (`ebpf/` requires Linux `nightly` + `bpf-linker`).
+4. **TLS Traffic:** Kernel `tc` hooks see plaintext HTTP payloads; inspecting encrypted HTTPS/TLS requires TLS termination upstream or future OpenSSL uprobes.
