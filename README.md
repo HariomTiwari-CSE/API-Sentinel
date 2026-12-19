@@ -4,7 +4,7 @@
 
 ### **Watch Live API Traffic, Catch Sneaky Attacks & Hide Private Data**
 
-*A runtime API security project that spots broken access checks, hidden endpoints, and bot floods—without changing your app's source code.*
+*A runtime API security project that spots broken access checks, hidden endpoints, and bot floods--without changing your app's source code.*
 
 <p>
   <img src="https://img.shields.io/badge/Project-01%20%7C%20API--Sentinel-0ea5e9?style=for-the-badge" alt="Project 1: API-Sentinel" />
@@ -29,7 +29,7 @@
 
 Normal firewalls look for bad symbols in text (like `<script>` or `OR 1=1`). They cannot tell when a logged-in user uses a valid token to peek at someone else's order or runs an admin link they should not touch.
 
-**API-Sentinel** sits on the network side, reads the full API request and reply, and catches those logic mistakes in real time—while hiding sensitive details like passwords, emails, and card numbers before anything shows up on screen.
+**API-Sentinel** sits on the network side, reads the full API request and reply, and catches those logic mistakes in real time--while hiding sensitive details like passwords, emails, and card numbers before anything shows up on screen.
 
 | Part | What It Does in Plain Words | OWASP Link |
 | :--- | :--- | :--- |
@@ -45,7 +45,7 @@ Normal firewalls look for bad symbols in text (like `<script>` or `OR 1=1`). The
 
 ## Quick Start: Running the Project
 
-API-Sentinel helps you spot risky API calls and see them clearly on a dashboard. It works alongside your app—it does **not** replace login checks or access rules inside your backend code.
+API-Sentinel helps you spot risky API calls and see them clearly on a dashboard. It works alongside your app--it does **not** replace login checks or access rules inside your backend code.
 
 ### Run on Windows (3 Simple Steps)
 
@@ -58,18 +58,18 @@ python -m venv .venv
 
 Next, open two terminals:
 
-**Terminal 1 — Start the FastAPI Gateway** (`http://127.0.0.1:8000`):
+**Terminal 1 -- Start the FastAPI Gateway** (`http://127.0.0.1:8000`):
 ```powershell
 .\.venv\Scripts\python.exe -m uvicorn masking.server:app --host 127.0.0.1 --port 8000
 ```
 
-**Terminal 2 — Start the React Dashboard** (`http://localhost:5173/`):
+**Terminal 2 -- Start the React Dashboard** (`http://localhost:5173/`):
 ```powershell
 npm --prefix dashboard install
 npm --prefix dashboard run dev
 ```
 
-*(Optional Terminal 3 — Start the built-in crAPI vulnerable test app on `http://127.0.0.1:8888`):*
+*(Optional Terminal 3 -- Start the built-in crAPI vulnerable test app on `http://127.0.0.1:8888`):*
 ```powershell
 .\.venv\Scripts\python.exe -m testbed.app.server
 ```
